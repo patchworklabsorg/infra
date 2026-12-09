@@ -160,6 +160,10 @@
               }
               // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
                 central-db = import ./tests/central-db.nix { inherit pkgs; };
+                ad-join = import ./tests/ad-join.nix {
+                  inherit pkgs;
+                  hosts = self.nixosConfigurations;
+                };
                 banner = import ./tests/banner.nix {
                   inherit pkgs;
                   inherit (nixpkgs.lib) nixosSystem;

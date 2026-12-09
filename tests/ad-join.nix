@@ -1,6 +1,7 @@
-# Checks that sssd restarts by itself on every host that joins
-# patchwork.internal. When sssd stays failed, sshd closes every login, local
-# accounts and CI deploy keys too (see modules/ad-join). Evaluation only.
+# Checks that sssd restarts by itself, every 30s with no start limit, on
+# every host that joins patchwork.internal. When sssd stays failed, sshd
+# closes every login, local accounts and CI deploy keys too (see
+# modules/ad-join). Evaluation only.
 #   nix build .#checks.<system>.ad-join
 {
   pkgs,
@@ -15,10 +16,17 @@ let
     lib.filterAttrs (
       _: h:
       let
-        s = h.config.systemd.services.sssd;
+        # The unit file as systemd reads it, so a second definition of a key
+        # (from nixpkgs or another module) shows up too.
+        lines = lib.splitString "\n" h.config.systemd.units."sssd.service".text;
+        only = key: value: lib.filter (lib.hasPrefix "${key}=") lines == [ "${key}=${value}" ];
       in
-      (s.serviceConfig.Restart or null) != "on-failure"
-      || (s.unitConfig.StartLimitIntervalSec or null) != 0
+      !(
+        only "Restart" "on-failure"
+        && only "RestartSec" "30s"
+        && only "StartLimitIntervalSec" "0"
+        && lib.filter (lib.hasPrefix "RestartMode=") lines == [ ]
+      )
     ) joined
   );
 in

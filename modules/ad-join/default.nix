@@ -188,9 +188,11 @@ in
     # SSH login (local accounts and the CI deploy keys too) then fails after
     # the banner until someone restarts sssd. On 2026-12-07 a power failure
     # left the DCs stopped for two days. sssd failed at boot and stayed failed
-    # after the DCs came back. Restart it until the DCs answer. nixpkgs allows
-    # 5 starts in 50s; turn that limit off, so a long DC outage does not stop
-    # the retries.
+    # after the DCs came back (exit status 1). Restart it every 30s until the
+    # DCs answer. nixpkgs allows 5 starts in 50s. A 30s delay stays under that
+    # limit, but turn it off anyway, so a shorter delay later cannot stop the
+    # retries. The default RestartMode=normal fails the start job before each
+    # retry, so the loop does not hold up boot or a switch.
     systemd.services.sssd = {
       after = [ "ad-join.service" ];
       unitConfig = {

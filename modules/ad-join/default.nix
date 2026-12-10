@@ -183,9 +183,27 @@ in
         simple_allow_groups = ${cfg.logonGroup}
       '';
     };
+    # sssd exits when its AD provider does not start in time, for example when
+    # loom and spindle are down or still booting. With sssdStrictAccess, every
+    # SSH login (local accounts and the CI deploy keys too) then fails after
+    # the banner until someone restarts sssd. On 2026-12-07 a power failure
+    # left the DCs stopped for two days. sssd failed at boot and stayed failed
+    # after the DCs came back (exit status 1). Restart it every 30s until the
+    # DCs answer. nixpkgs allows 5 starts in 50s. A 30s delay stays under that
+    # limit, but turn it off anyway, so a shorter delay later cannot stop the
+    # retries. The default RestartMode=normal fails the start job before each
+    # retry, so the loop does not hold up boot or a switch.
     systemd.services.sssd = {
       after = [ "ad-join.service" ];
-      unitConfig.ConditionPathExists = "/etc/krb5.keytab";
+      unitConfig = {
+        ConditionPathExists = "/etc/krb5.keytab";
+        StartLimitIntervalSec = lib.mkForce 0;
+      };
+      serviceConfig = {
+        # nixpkgs sets on-abnormal, which skips the exit code 1 of a provider timeout.
+        Restart = lib.mkForce "on-failure";
+        RestartSec = "30s";
+      };
     };
 
     # altSecurityIdentities also holds certificate mappings. Pass on only the

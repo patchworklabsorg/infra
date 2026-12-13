@@ -15,7 +15,7 @@ Ansible for the Windows side of `patchwork.internal` (the domain controllers, th
 
 | Playbook | Target | What it does |
 |---|---|---|
-| `windows.yml` | `windows` | windows_exporter (`roles/windows_base`) and Tailscale (`roles/tailscale_windows`). Neither on spool (`group_vars/jump_hosts.yml`). |
+| `windows.yml` | `windows` | windows_exporter with a firewall rule for the scrape from nymphadora (`roles/windows_base`, `windows_exporter_allow_from`) and Tailscale (`roles/tailscale_windows`). Neither on spool (`group_vars/jump_hosts.yml`). |
 | `ad.yml` | `domain_controllers` | Directory maintenance. Each job has its own tag. See below. |
 | `sync-join-password.yml` | loom | Sets the AD password of `svc-lnx-join` to `../secrets/ad-join.age`, only if they differ. |
 | `vyos.yml` | `vyos_edges` | thimble's config, from `templates/vyos/thimble.conf.j2`. |

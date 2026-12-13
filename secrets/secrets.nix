@@ -44,6 +44,9 @@ in
   #   POSTGRES_PASSWORD=...      (Rails DB password + postgres container init)
   #   GITHUB_CLIENT_ID=...       (production GitHub app, for linking GitHub
   #   GITHUB_CLIENT_SECRET=...    profiles, patchworklabsorg/weave#108)
+  #   DIDIT_API_KEY=...          (Didit live application: the ID check path,
+  #   DIDIT_WORKFLOW_ID=...       weave docs/KYC.md "Digital ID". Values in the
+  #   DIDIT_WEBHOOK_SECRET=...    1Password item "Weave — Didit live API key")
   "weave-env.age".publicKeys = [
     jsp
     alastor

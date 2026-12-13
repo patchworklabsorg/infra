@@ -126,6 +126,10 @@
                   inherit pkgs;
                   hosts = builtins.attrNames self.nixosConfigurations;
                 };
+                local-ad-names = import ./tests/local-ad-names.nix {
+                  inherit pkgs;
+                  hosts = self.nixosConfigurations;
+                };
                 # Format check for every Terraform root. OpenTofu replaces
                 # Terraform because Terraform is unfree. The format is the same.
                 terraform-fmt =

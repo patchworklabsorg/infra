@@ -32,7 +32,6 @@ in
       default = [
         "jsp"
         "krn"
-        "yc"
       ];
       description = "Accounts in wheel. Every host gets these.";
     };

@@ -74,6 +74,32 @@ class ThimbleStages(unittest.TestCase):
         for net in ("10.100.79.0/24", "10.100.90.0/24", "10.100.93.0/24"):
             self.assertIn(f"set firewall group network-group SSH-SOURCES network '{net}'", text)
 
+    def test_adam_peer_reaches_ssh_on_weft_only(self):
+        # The peer is NATed to 10.100.92.20 like the admin peers (TIERING.md),
+        # so the forward rules must limit it to weft:22 at every stage with a
+        # firewall, and it gets no IPv6 address (there is no IPv6 firewall).
+        for stage in range(1, 6):
+            text = "\n".join(self.render(stage))
+            for want in ("forward filter rule 40 action 'accept'",
+                         "forward filter rule 40 source address '10.100.79.4'",
+                         "forward filter rule 40 destination address '10.100.90.61'",
+                         "forward filter rule 40 destination port '22'",
+                         "forward filter rule 40 protocol 'tcp'",
+                         "forward filter rule 41 action 'drop'",
+                         "forward filter rule 41 source address '10.100.79.4'",
+                         "input filter rule 25 action 'drop'",
+                         "input filter rule 25 source address '10.100.79.4'"):
+                self.assertIn(want, text, f"stage {stage}")
+        peer = [line for line in self.render(5) if "peer adam-sidwa allowed-ips" in line]
+        self.assertEqual(peer, ["set interfaces wireguard wg0 peer adam-sidwa allowed-ips '10.100.79.4/32'"])
+        # Without the firewall (stage 0) the peer must not exist at all.
+        self.assertFalse([line for line in self.render(0) if "adam-sidwa" in line])
+
+    def test_wireguard_peer_addresses_are_unique(self):
+        ips = [line.split("'")[1] for line in self.render(5)
+               if re.match(r"set interfaces wireguard wg0 peer \S+ allowed-ips ", line)]
+        self.assertEqual(len(ips), len(set(ips)), ips)
+
     def test_acme_staging_then_production(self):
         staging = "url 'https://acme-staging-v02.api.letsencrypt.org/directory'"
         production = "url 'https://acme-v02.api.letsencrypt.org/directory'"

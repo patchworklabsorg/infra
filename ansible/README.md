@@ -380,6 +380,8 @@ What the first pull showed (2026-10-20):
 
 The list above is the router before the IKEv2 VPN. The template now also has the VPN, the firewall and the ACME certificate, behind `vyos_ikev2_stage` in `inventory/host_vars/thimble.yml`. At stage 0 (the default) the template gives the same commands as the first pull. See "VPN".
 
+The WireGuard peer `adam-sidwa` (10.100.79.4, IPv4 only, added 2026-12-14) is not in the first pull. The template adds it only from stage 1, together with its limits: forward rule 40 accepts TCP 22 to weft (10.100.90.61), forward rule 41 drops the rest from the peer, and input rule 25 drops its traffic to thimble. Its client config has `AllowedIPs = 10.100.90.61/32` and no `DNS` line, because the peer can reach nothing else. `../ad/TIERING.md` has the reason.
+
 `vyos.yml -t pull` leaves out the `pki ca AUTOCHAIN_*` lines. After an ACME request, VyOS adds one with the issuer of the certificate when that issuer is not in the config. A renewal does not update it. The template pins the Let's Encrypt issuers instead (see "VPN").
 
 ## VPN
@@ -434,9 +436,9 @@ Why PFS group 14 on ESP: Windows and Apple can both do PFS on a CHILD_SA rekey, 
 | 4 | IKE and ESP groups, pool `ra-v4`, RADIUS, connection `pw-ikev2`, source NAT rule 110 |
 | 5 | Input default action `drop`, rule 999 deleted. Do this by hand with `commit-confirm` first. |
 
-The firewall is new on thimble. A wrong rule can lock out SSH or stop WireGuard. Thus the rules come first with `default-action accept` (they change nothing), and `drop` comes last, after the log shows that nothing needed is dropped. The forward rules affect only 10.100.93.0/24: the pool reaches `PW-NETS` through IPsec, and everything else from the pool is dropped. WireGuard forwarding does not change.
+The firewall is new on thimble. A wrong rule can lock out SSH or stop WireGuard. Thus the rules come first with `default-action accept` (they change nothing), and `drop` comes last, after the log shows that nothing needed is dropped. The forward rules affect 10.100.93.0/24 and the WireGuard peer `adam-sidwa`. The pool reaches `PW-NETS` through IPsec, and everything else from the pool is dropped. Rules 40 and 41 limit `adam-sidwa` to SSH on weft. Forwarding for the other WireGuard peers does not change.
 
-The input rules accept: replies, loopback, ICMP, SSH (TCP 22) from 10.100.79.0/24, 10.100.93.0/24 and 10.100.90.0/24, WireGuard (UDP 51822), IKE and NAT-T (UDP 500, 4500), ESP, and TCP 80 to 10.100.92.20 for ACME. There is no IPv6 firewall yet.
+Input rule 25 drops everything from `adam-sidwa` (10.100.79.4). The other input rules accept: replies, loopback, ICMP, SSH (TCP 22) from 10.100.79.0/24, 10.100.93.0/24 and 10.100.90.0/24, WireGuard (UDP 51822), IKE and NAT-T (UDP 500, 4500), ESP, and TCP 80 to 10.100.92.20 for ACME. There is no IPv6 firewall yet.
 
 Do not run `vyos.yml -t pull` during the rollout. Pull writes the router config over the template, and the stages that are not applied are lost. After stage 5, a pull gives a flat template with no stages. In the same commit, remove `vyos_ikev2_stage` and `vyos_ikev2_always_send_cert` from `inventory/host_vars/thimble.yml` and remove `tests/test_thimble_template.py` (or change it to test the flat file). Else the tests fail.
 
@@ -466,7 +468,7 @@ Do the steps in this order. Each step has its rollback.
 4. **UniFi.** Forward UDP 500, UDP 4500 and TCP 80 from 69.54.28.49 to 10.100.92.20. Keep UDP 51822 for WireGuard. TCP 80 must stay open: certbot renews `vpn-le` on it every 60 days or so.
    Rollback: remove the three forwards.
 5. **Stage 1, firewall in accept mode.** Open the Proxmox console of thimble, logged in, before each apply. Set `vyos_ikev2_stage: 1`. Run `ansible-playbook vyos.yml --check --diff`, read the commands, then `ansible-playbook vyos.yml`. Test SSH from WireGuard and from spool, and a WireGuard client. Watch `show firewall ipv4 input filter` for some days: rule 999 counts what stage 5 will drop. Read the log lines of rule 999.
-   Rollback: on the console, `configure`, `delete firewall`, `commit`, `save`, and set the stage back to 0. thimble had no firewall before.
+   Rollback: on the console, `configure`, `delete interfaces wireguard wg0 peer adam-sidwa`, `delete firewall`, `commit`, `save`, and set the stage back to 0. thimble had no firewall before. Delete the peer first: without the firewall, NAT 100 gives it the admin's network position.
 6. **Stages 2 and 3, the certificate.** Set stage 2 and apply (check first). certbot gets a staging certificate. `show pki certificate` shows it. pki also adds `pki ca AUTOCHAIN_vpn-le` with the staging issuer. If the request fails, the commit should fail: check DNS, the TCP 80 forward and firewall rule 80. If Ansible stops on a timeout, compare the running config with the saved config before you continue. Then set stage 3 and apply. The certificate now comes from the production CA (issuer YR1 or YR2, not "(STAGING)"). Stage 3 also adds the pinned chain CAs and deletes `AUTOCHAIN_vpn-le`. The staging step protects the production rate limits.
    Rollback: `delete pki certificate vpn-le`, `delete pki ca AUTOCHAIN_vpn-le`, `commit`, `save`, and set the stage back to 1.
 7. **Stage 4, IKEv2.** Needs steps 1 to 4 and stage 3. Check `sudo swanctl --version` (see "Why PFS"). Run `set vpn ipsec remote-access connection pw-ikev2 authentication ?` in configure mode. If it lists `always-send-cert`, set `vyos_ikev2_always_send_cert: true` (Apple clients can need it), then `exit discard`. Set stage 4, run `--check --diff`, then apply. On thimble: `show vpn ike sa`, `show vpn ipsec sa` and the IPsec log. Hold a console open.

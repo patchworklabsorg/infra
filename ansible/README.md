@@ -372,6 +372,7 @@ What the first pull showed (2026-10-20):
 
 - One interface, `eth0` on VLAN 92 (10.100.92.20/24). The default route goes to the UniFi gateway, 10.100.92.1.
 - WireGuard `wg0` on UDP 51822: 10.100.79.0/24 and `fd00:100:79::/64`, one peer per device.
+- Peer `adam-sidwa` (.4, IPv4 only) can reach only SSH on weft: forward rules 40 and 41 and input rule 35, from stage 1. See `../ad/TIERING.md`.
 - Source NAT (`masquerade`) on `eth0` for 10.100.79.0/24 and `fd00:100:79::/64`. The servers see every VPN client as 10.100.92.20.
 - No RADIUS. The VPN and the SSH login do not use AD. The SSH login is the local `vyos` user with a key.
 - No VyOS firewall. Only the UniFi port forward limits what reaches thimble. The UniFi config is not in this repo. Check it in the UniFi console.

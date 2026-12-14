@@ -11,8 +11,13 @@ set interfaces wireguard wg0 peer minerva-pw public-key 'NvTRCTEKyghdDvm2mYN2+tV
 set interfaces wireguard wg0 peer remus allowed-ips '10.100.79.3/32'
 set interfaces wireguard wg0 peer remus allowed-ips 'fd00:100:79::3/128'
 set interfaces wireguard wg0 peer remus public-key 'aZdbvZnlKocV6cFpoxrkqgbIUE9IhBxamyfmfX4anCY='
+{# adam-sidwa: only with the firewall (stage 1 and later), because forward #}
+{# rules 40 and 41 and input rule 25 limit it to SSH on weft. Without them #}
+{# NAT 100 gives it the admin's network position. ../../ad/TIERING.md.    #}
+{% if (vyos_ikev2_stage | default(0) | int) >= 1 %}
 set interfaces wireguard wg0 peer adam-sidwa allowed-ips '10.100.79.4/32'
 set interfaces wireguard wg0 peer adam-sidwa public-key 'GgFJcOQDUxYfkSBqUxxSOujN+rhKrEjRTS0tpGKRNBw='
+{% endif %}
 set interfaces wireguard wg0 port '51822'
 set interfaces wireguard wg0 private-key '{{ vyos_secrets["interfaces_wireguard_wg0_private_key"] | replace("'", "'\\''") }}'
 set nat source rule 100 description 'wg-clients-pw full-tunnel'
@@ -101,12 +106,12 @@ set firewall ipv4 input filter rule 10 state 'related'
 set firewall ipv4 input filter rule 20 action 'accept'
 set firewall ipv4 input filter rule 20 description 'Loopback'
 set firewall ipv4 input filter rule 20 inbound-interface name 'lo'
+set firewall ipv4 input filter rule 25 action 'drop'
+set firewall ipv4 input filter rule 25 description 'adam-sidwa WireGuard peer: no access to thimble itself'
+set firewall ipv4 input filter rule 25 source address '10.100.79.4'
 set firewall ipv4 input filter rule 30 action 'accept'
 set firewall ipv4 input filter rule 30 description 'ICMP'
 set firewall ipv4 input filter rule 30 protocol 'icmp'
-set firewall ipv4 input filter rule 35 action 'drop'
-set firewall ipv4 input filter rule 35 description 'adam-sidwa WireGuard peer: no access to thimble itself'
-set firewall ipv4 input filter rule 35 source address '10.100.79.4'
 set firewall ipv4 input filter rule 40 action 'accept'
 set firewall ipv4 input filter rule 40 description 'SSH from the VPN pools and the server VLAN'
 set firewall ipv4 input filter rule 40 destination port '22'

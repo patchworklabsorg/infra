@@ -87,11 +87,18 @@ class ThimbleStages(unittest.TestCase):
                          "forward filter rule 40 protocol 'tcp'",
                          "forward filter rule 41 action 'drop'",
                          "forward filter rule 41 source address '10.100.79.4'",
-                         "input filter rule 35 action 'drop'",
-                         "input filter rule 35 source address '10.100.79.4'"):
+                         "input filter rule 25 action 'drop'",
+                         "input filter rule 25 source address '10.100.79.4'"):
                 self.assertIn(want, text, f"stage {stage}")
         peer = [line for line in self.render(5) if "peer adam-sidwa allowed-ips" in line]
         self.assertEqual(peer, ["set interfaces wireguard wg0 peer adam-sidwa allowed-ips '10.100.79.4/32'"])
+        # Without the firewall (stage 0) the peer must not exist at all.
+        self.assertFalse([line for line in self.render(0) if "adam-sidwa" in line])
+
+    def test_wireguard_peer_addresses_are_unique(self):
+        ips = [line.split("'")[1] for line in self.render(5)
+               if re.match(r"set interfaces wireguard wg0 peer \S+ allowed-ips ", line)]
+        self.assertEqual(len(ips), len(set(ips)), ips)
 
     def test_acme_staging_then_production(self):
         staging = "url 'https://acme-staging-v02.api.letsencrypt.org/directory'"

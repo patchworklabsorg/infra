@@ -188,8 +188,6 @@ in
   #   WEAVE_ISSUER=https://weave.patchworklabs.org
   #   WEAVE_CLIENT_ID=...  WEAVE_CLIENT_SECRET=...  (the Stash app in Weave)
   #   GITHUB_TOKEN=        (optional, read-only public access)
-  # hank is not built yet: add its host key here after the install, then
-  # `agenix -r`.
   "stash-env.age".publicKeys = [
     jsp
     hank

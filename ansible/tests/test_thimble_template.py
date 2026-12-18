@@ -72,6 +72,7 @@ class ThimbleStages(unittest.TestCase):
         text = "\n".join(self.render(1))
         for want in ("destination port '22'", "destination port '51822'",
                      "destination port '500,4500'", "destination port '80'",
+                     "input filter rule 80 destination address '10.92.3.20'",
                      "state 'established'", "inbound-interface name 'lo'"):
             self.assertIn(want, text)
         for net in ("10.100.79.0/24", "10.100.90.0/24", "10.90.3.0/24", "10.100.93.0/24"):

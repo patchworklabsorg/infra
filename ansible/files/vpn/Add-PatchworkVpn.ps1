@@ -11,8 +11,9 @@
       account: accounts in Protected Users cannot use MS-CHAPv2.
     - The IPsec values match proposal 1 of PW-IKE and PW-ESP on thimble:
       AES-256, SHA-256, DH group 14, PFS group 14. Change both sides together.
-    - Only 10.100.90.0/24, 10.100.91.0/24 and 10.100.92.0/24 go through the
-      VPN. Other traffic uses the local network.
+    - Only 10.90.3.0/24, 10.91.3.0/24 and 10.92.3.0/24 go through the
+      VPN, plus the old 10.100.90-92 ranges until the renumber bridge
+      comes off. Other traffic uses the local network.
     - If a connection with the same name exists, the script removes it first.
 
 .PARAMETER Name
@@ -36,7 +37,8 @@ $ErrorActionPreference = 'Stop'
 
 $server = 'vpn.patchworklabs.org'
 $dnsSuffix = 'patchwork.internal'
-$routes = @('10.100.90.0/24', '10.100.91.0/24', '10.100.92.0/24')
+$routes = @('10.90.3.0/24', '10.91.3.0/24', '10.92.3.0/24',
+            '10.100.90.0/24', '10.100.91.0/24', '10.100.92.0/24')
 $scope = @{}
 if ($AllUserConnection) { $scope.AllUserConnection = $true }
 

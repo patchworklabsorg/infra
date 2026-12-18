@@ -1,4 +1,4 @@
-# weft — Krater host (pve01 VMID 361, 10.100.90.61, 4 GB, 100 GB disk)
+# weft — Krater host (pve01 VMID 361, 10.90.3.61, 4 GB, 100 GB disk)
 #
 # One app per VM. Sudo and the docker group are root here, so only the
 # break-glass admins (modules/common) and lnx-weft-admins get them. Only this
@@ -71,7 +71,7 @@ in
   ];
 
   networking.hostName = "weft";
-  patchwork.lanAddress = "10.100.90.61";
+  patchwork.lanAddress = "10.90.3.61";
   patchwork.banner.role = "krater host";
 
   virtualisation.docker.enable = true;

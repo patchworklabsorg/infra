@@ -74,7 +74,7 @@ class ThimbleStages(unittest.TestCase):
                      "destination port '500,4500'", "destination port '80'",
                      "state 'established'", "inbound-interface name 'lo'"):
             self.assertIn(want, text)
-        for net in ("10.100.79.0/24", "10.100.90.0/24", "10.100.93.0/24"):
+        for net in ("10.100.79.0/24", "10.100.90.0/24", "10.90.3.0/24", "10.100.93.0/24"):
             self.assertIn(f"set firewall group network-group SSH-SOURCES network '{net}'", text)
 
     def test_adam_peer_reaches_ssh_on_weft_only(self):
@@ -85,7 +85,9 @@ class ThimbleStages(unittest.TestCase):
             text = "\n".join(self.render(stage))
             for want in ("forward filter rule 40 action 'accept'",
                          "forward filter rule 40 source address '10.100.79.4'",
-                         "forward filter rule 40 destination address '10.100.90.61'",
+                         "forward filter rule 40 destination group address-group 'WEFT'",
+                         "address-group WEFT address '10.90.3.61'",
+                         "address-group WEFT address '10.100.90.61'",
                          "forward filter rule 40 destination port '22'",
                          "forward filter rule 40 protocol 'tcp'",
                          "forward filter rule 41 action 'drop'",

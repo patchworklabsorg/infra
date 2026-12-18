@@ -23,7 +23,7 @@ domain_netbios: "PATCHWORK"
 # AD site: PW-HQ. It is never pinned on a client; the DC gives site affinity.
 ad_dcs:
   - { name: loom.patchwork.internal,    ip: 10.90.3.10 }     # PDC emulator
-  - { name: spindle.patchwork.internal, ip: 10.90.3.11 }  
+  - { name: spindle.patchwork.internal, ip: 10.90.3.11 }
 
 # --- Linux join ---------------------------------------------------------------
 # The account that joins Linux hosts (modules/ad-join on the NixOS hosts).

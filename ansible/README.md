@@ -6,12 +6,12 @@ Ansible for the Windows side of `patchwork.internal` (the domain controllers, th
 
 | Host | Address | Group | Role in the forest |
 |---|---|---|---|
-| `loom` | 10.100.90.10 | `domain_controllers` | PDC emulator, DNS, DHCP |
-| `spindle` | 10.100.90.11 | `domain_controllers` | Second DC, DNS |
-| `bobbin` | 10.100.90.12 | `member_servers` | Issuing CA |
-| `shuttle` | 10.100.90.14 | `member_servers` | NPS / RADIUS for the thimble VPN |
-| `spool` | 10.100.90.59 | `jump_hosts` | Tier 0 jump host (`../ad/TIERING.md`). No Tailscale. |
-| `thimble` | 10.100.92.20 (verify) | `vyos_edges` | VyOS VPN edge. Staff log in with AD through NPS. |
+| `loom` | 10.90.3.10 | `domain_controllers` | PDC emulator, DNS, DHCP |
+| `spindle` | 10.90.3.11 | `domain_controllers` | Second DC, DNS |
+| `bobbin` | 10.90.3.12 | `member_servers` | Issuing CA |
+| `shuttle` | 10.90.3.14 | `member_servers` | NPS / RADIUS for the thimble VPN |
+| `spool` | 10.90.3.59 | `jump_hosts` | Tier 0 jump host (`../ad/TIERING.md`). No Tailscale. |
+| `thimble` | 10.92.3.20 (verify) | `vyos_edges` | VyOS VPN edge. Staff log in with AD through NPS. |
 
 | Playbook | Target | What it does |
 |---|---|---|
@@ -62,7 +62,7 @@ These jobs are done by hand and are not in Ansible: AD CS setup and the offline 
 - A host with no tag matches `autogroup:member`, and the policy gives that group much more access. The role refuses a host with no `tailscale_advertise_tags`, unless `tailscale_allow_untagged` is `true`.
 - When `tailscale up` fails, the play shows the error with the key removed.
 - A host that is not logged in (`NeedsLogin` or `NoState`) needs `tailscale_auth_key` (from `vault_tailscale_auth_key`, or `-e "tailscale_auth_key=$TSKEY"`). Without it the play fails for that host. To keep a host off the tailnet, set `tailscale_enabled: false` for it, as `group_vars/jump_hosts.yml` does for spool.
-- The play logs in with `--accept-routes=false`, and turns off DNS registration on the Tailscale adapter. After a DC joins, check that AD DNS has no tailnet address for it: `Get-DnsServerResourceRecord -ZoneName patchwork.internal -RRType A | Where-Object { $_.RecordData.IPv4Address -like '100.*' }` must return nothing. If the DNS Server listens on the Tailscale address, set its listen addresses to the 10.100.90.x address by hand.
+- The play logs in with `--accept-routes=false`, and turns off DNS registration on the Tailscale adapter. After a DC joins, check that AD DNS has no tailnet address for it: `Get-DnsServerResourceRecord -ZoneName patchwork.internal -RRType A | Where-Object { $_.RecordData.IPv4Address -like '100.*' }` must return nothing. If the DNS Server listens on the Tailscale address, set its listen addresses to the 10.90.3.x address (plus the bridged 10.100.90.x until the renumber bridge comes off) by hand.
 
 ## Prerequisites
 
@@ -80,7 +80,7 @@ These jobs are done by hand and are not in Ansible: AD CS setup and the offline 
    ```
 
 4. Put the vault password in `~/.vault-pass-patchwork`, mode `0600`. `ansible.cfg` reads it from there. It is not the same file as any other vault password on your machine.
-5. Make sure that the control node can reach 10.100.90.0/24 on TCP 5985.
+5. Make sure that the control node can reach 10.90.3.0/24 on TCP 5985.
 6. For `ad.yml -t host-groups`, install Nix with flakes.
 
 ## The vault
@@ -279,7 +279,7 @@ ExpiresUtc   2026-10-20 23:15:00Z
 
 - `kinit` asks for the `adm_mayonej` password. The password goes to `kinit` only. The ticket cache is a temp file, and the script deletes it.
 - The script needs `uv` and `kinit`. `uv` gets `pypsrp` and `pyspnego[kerberos]` the first time. The nixpkgs `pypsrp` does not build on macOS today.
-- It connects to loom by address (`10.100.90.10`). To use spindle: `T0_DC_IP=10.100.90.11 T0_DC_NAME=spindle.patchwork.internal bin/t0-admin ...`.
+- It connects to loom by address (`10.90.3.10`). To use spindle: `T0_DC_IP=10.90.3.11 T0_DC_NAME=spindle.patchwork.internal bin/t0-admin ...`.
 - An open grant is not extended. `Status` is then `open`. While `adm_mayonej` is still a standing member, `Status` is `standing` and no grant is made.
 - Errors: "PAM feature is off" (step 8 is not done), "is not in tier0-eligible" (wrong account), "The maximum grant is 4 hours".
 
@@ -363,16 +363,16 @@ flowchart LR
   apply -- "vyos_config" --> router
 ```
 
-1. thimble's management address is 10.100.92.20 (`eth0`, its only interface).
+1. thimble's management address is 10.92.3.20 (`eth0`, its only interface).
 2. `ansible-playbook vyos.yml -t pull`. Read the template diff. Look for a value that should be secret but is not, and add its option name to `SECRET_WORDS` in `filter_plugins/vyos_secrets.py`.
 3. Commit the template here, and `vault.yml` in `vault/`.
 4. To change the router, edit the template, then run `ansible-playbook vyos.yml --check --diff` and `ansible-playbook vyos.yml`.
 
 What the first pull showed (2026-10-20):
 
-- One interface, `eth0` on VLAN 92 (10.100.92.20/24). The default route goes to the UniFi gateway, 10.100.92.1.
+- One interface, `eth0` on VLAN 92 (10.92.3.20/24). The default route goes to the UniFi gateway, 10.92.3.1.
 - WireGuard `wg0` on UDP 51822: 10.100.79.0/24 and `fd00:100:79::/64`, one peer per device.
-- Source NAT (`masquerade`) on `eth0` for 10.100.79.0/24 and `fd00:100:79::/64`. The servers see every VPN client as 10.100.92.20.
+- Source NAT (`masquerade`) on `eth0` for 10.100.79.0/24 and `fd00:100:79::/64`. The servers see every VPN client as 10.92.3.20.
 - No RADIUS. The VPN and the SSH login do not use AD. The SSH login is the local `vyos` user with a key.
 - No VyOS firewall. Only the UniFi port forward limits what reaches thimble. The UniFi config is not in this repo. Check it in the UniFi console.
 
@@ -380,7 +380,7 @@ What the first pull showed (2026-10-20):
 
 The list above is the router before the IKEv2 VPN. The template now also has the VPN, the firewall and the ACME certificate, behind `vyos_ikev2_stage` in `inventory/host_vars/thimble.yml`. At stage 0 (the default) the template gives the same commands as the first pull. See "VPN".
 
-The WireGuard peer `adam-sidwa` (10.100.79.4, IPv4 only, added 2026-12-14) is not in the first pull. The template adds it only from stage 1, together with its limits: forward rule 40 accepts TCP 22 to weft (10.100.90.61), forward rule 41 drops the rest from the peer, and input rule 25 drops its traffic to thimble. Its client config has `AllowedIPs = 10.100.90.61/32` and no `DNS` line, because the peer can reach nothing else. `../ad/TIERING.md` has the reason.
+The WireGuard peer `adam-sidwa` (10.100.79.4, IPv4 only, added 2026-12-14) is not in the first pull. The template adds it only from stage 1, together with its limits: forward rule 40 accepts TCP 22 to weft (10.90.3.61), forward rule 41 drops the rest from the peer, and input rule 25 drops its traffic to thimble. Its client config has `AllowedIPs = 10.90.3.61/32` and no `DNS` line, because the peer can reach nothing else. `../ad/TIERING.md` has the reason.
 
 `vyos.yml -t pull` leaves out the `pki ca AUTOCHAIN_*` lines. After an ACME request, VyOS adds one with the issuer of the certificate when that issuer is not in the config. A renewal does not update it. The template pins the Let's Encrypt issuers instead (see "VPN").
 
@@ -392,8 +392,8 @@ thimble gets a second VPN: IKEv2 with AD login. People log in with their daily a
 sequenceDiagram
   participant C as Client (Apple or Windows)
   participant U as UniFi 69.54.28.49
-  participant T as thimble 10.100.92.20
-  participant N as shuttle NPS 10.100.90.14
+  participant T as thimble 10.92.3.20
+  participant N as shuttle NPS 10.90.3.14
   participant D as loom / spindle
   C->>U: IKE, UDP 500 and 4500 to vpn.patchworklabs.org
   U->>T: port forward
@@ -402,21 +402,21 @@ sequenceDiagram
   T->>N: RADIUS, NAS-Identifier thimble-ikev2
   N->>D: check the password and vpn-users
   N->>T: Access-Accept
-  T->>C: address from ra-v4 (10.100.93.0/24), DNS 10.100.90.10 and .11
-  C->>T: traffic to 10.100.90.0/24, 10.100.91.0/24, 10.100.92.0/24 only
-  T->>D: source NAT to 10.100.92.20 (phase 1)
+  T->>C: address from ra-v4 (10.100.93.0/24), DNS 10.90.3.10 and .11
+  C->>T: traffic to 10.90.3.0/24, 10.91.3.0/24, 10.92.3.0/24 only
+  T->>D: source NAT to 10.92.3.20 (phase 1)
 ```
 
 | Item | Value |
 |---|---|
-| Public name | `vpn.patchworklabs.org`, 69.54.28.49. UniFi forwards UDP 500, UDP 4500 and TCP 80 to 10.100.92.20. |
+| Public name | `vpn.patchworklabs.org`, 69.54.28.49. UniFi forwards UDP 500, UDP 4500 and TCP 80 to 10.92.3.20. |
 | Connection | `pw-ikev2`: server `x509` with `vpn-le`, client `eap-radius`, local ID `vpn.patchworklabs.org`, `unique replace`. One session per person: a second device closes the first session. |
-| Pool | `ra-v4`, 10.100.93.0/24, DNS 10.100.90.10 and 10.100.90.11. IPv4 only. |
-| Split tunnel | Traffic selectors 10.100.90.0/24, 10.100.91.0/24, 10.100.92.0/24. Not 10.100.0.0/16: it includes other tenants. |
+| Pool | `ra-v4`, 10.100.93.0/24, DNS 10.90.3.10 and 10.90.3.11. IPv4 only. |
+| Split tunnel | Traffic selectors 10.90.3.0/24, 10.91.3.0/24, 10.92.3.0/24. Not 10.100.0.0/16: it includes other tenants. |
 | IKE (`PW-IKE`) | IKEv2. aes256-sha256-modp2048, aes128gcm128-prfsha256-modp2048. Lifetime 28800 s. DPD `clear`, 30 s. |
 | ESP (`PW-ESP`) | aes256-sha256, aes128gcm128. PFS group 14. Lifetime 3600 s. |
-| RADIUS | 10.100.90.14 port 1812, NAS-Identifier `thimble-ikev2`. The key is `vpn_ipsec_remote_access_radius_server_10_100_90_14_key` in `vault_vyos_thimble`. |
-| Certificate | `pki certificate vpn-le acme`, HTTP-01 on 10.100.92.20 TCP 80, RSA 2048, `security@patchworklabs.org` |
+| RADIUS | 10.90.3.14 port 1812, NAS-Identifier `thimble-ikev2`. The key is `vpn_ipsec_remote_access_radius_server_10_90_3_14_key` in `vault_vyos_thimble`. |
+| Certificate | `pki certificate vpn-le acme`, HTTP-01 on 10.92.3.20 TCP 80, RSA 2048, `security@patchworklabs.org` |
 | Chain | Pinned as `pki ca` nodes and `x509 ca-certificate`: `ISRG-Root-X1`, `LE-Root-YR-X1` (Root YR signed by ISRG Root X1), `LE-YR1`, `LE-YR2`, `LE-YR3`. strongSwan sends the intermediates from these files. |
 | AD group | `vpn-users` (domain local, `Groups/Resources`). Members: `mayonej`. |
 | Clients | `files/vpn/patchwork-ikev2.mobileconfig`, `files/vpn/Add-PatchworkVpn.ps1` |
@@ -438,7 +438,7 @@ Why PFS group 14 on ESP: Windows and Apple can both do PFS on a CHILD_SA rekey, 
 
 The firewall is new on thimble. A wrong rule can lock out SSH or stop WireGuard. Thus the rules come first with `default-action accept` (they change nothing), and `drop` comes last, after the log shows that nothing needed is dropped. The forward rules affect 10.100.93.0/24 and the WireGuard peer `adam-sidwa`. The pool reaches `PW-NETS` through IPsec, and everything else from the pool is dropped. Rules 40 and 41 limit `adam-sidwa` to SSH on weft. Forwarding for the other WireGuard peers does not change.
 
-Input rule 25 drops everything from `adam-sidwa` (10.100.79.4). The other input rules accept: replies, loopback, ICMP, SSH (TCP 22) from 10.100.79.0/24, 10.100.93.0/24 and 10.100.90.0/24, WireGuard (UDP 51822), IKE and NAT-T (UDP 500, 4500), ESP, and TCP 80 to 10.100.92.20 for ACME. There is no IPv6 firewall yet.
+Input rule 25 drops everything from `adam-sidwa` (10.100.79.4). The other input rules accept: replies, loopback, ICMP, SSH (TCP 22) from 10.100.79.0/24, 10.100.93.0/24 and 10.90.3.0/24, WireGuard (UDP 51822), IKE and NAT-T (UDP 500, 4500), ESP, and TCP 80 to 10.92.3.20 for ACME. There is no IPv6 firewall yet.
 
 Do not run `vyos.yml -t pull` during the rollout. Pull writes the router config over the template, and the stages that are not applied are lost. After stage 5, a pull gives a flat template with no stages. In the same commit, remove `vyos_ikev2_stage` and `vyos_ikev2_always_send_cert` from `inventory/host_vars/thimble.yml` and remove `tests/test_thimble_template.py` (or change it to test the flat file). Else the tests fail.
 
@@ -446,26 +446,26 @@ The apply task has `diff: true`. Each apply prints the commands that it sends, a
 
 Stage 5 is a manual step. `vyos.yml` refuses stage 5 while the router does not drop on input yet, so the play cannot be the first to drop.
 
-Risk: an IKEv2 login needs only a password, and WireGuard needs a device key. With NAT (phase 1), each VPN client arrives at the servers as 10.100.92.20, the same as WireGuard and the Ansible control node. Thus a person in `vpn-users` with a stolen password has the network position of the admin. Keep `vpn-users` small until phase 2 (routing, no NAT, rules per address). `../ad/TIERING.md` has the details.
+Risk: an IKEv2 login needs only a password, and WireGuard needs a device key. With NAT (phase 1), each VPN client arrives at the servers as 10.92.3.20, the same as WireGuard and the Ansible control node. Thus a person in `vpn-users` with a stolen password has the network position of the admin. Keep `vpn-users` small until phase 2 (routing, no NAT, rules per address). `../ad/TIERING.md` has the details.
 
 ### Steps
 
 Do the steps in this order. Each step has its rollback.
 
 0. **DNS.** `dig +short vpn.patchworklabs.org` must give 69.54.28.49. The ACME request (stage 2) and the clients need this name. The record is not in this repo.
-1. **RADIUS key in the vault.** Make a key of letters and numbers only: `openssl rand -hex 32`. Keep it in your clipboard only. Run `ansible-vault edit vault/vault.yml` and add `"vpn_ipsec_remote_access_radius_server_10_100_90_14_key": "<key>"` to the `vault_vyos_thimble` mapping. Commit `vault.yml` in `vault/`, then the submodule pointer here. `bin/vault-set` cannot do this: it replaces the whole mapping.
+1. **RADIUS key in the vault.** Make a key of letters and numbers only: `openssl rand -hex 32`. Keep it in your clipboard only. Run `ansible-vault edit vault/vault.yml` and add `"vpn_ipsec_remote_access_radius_server_10_90_3_14_key": "<key>"` to the `vault_vyos_thimble` mapping. Commit `vault.yml` in `vault/`, then the submodule pointer here. `bin/vault-set` cannot do this: it replaces the whole mapping.
    Rollback: remove the entry.
 2. **AD group.** On a DC as `adm_mayonej`: `.\converge.ps1 -WhatIf`, then `.\converge.ps1`. The log shows "Create DomainLocal group" for `vpn-users` and "Add member mayonej". The NPS policy in step 3 needs the group, so this step comes first.
    Rollback: set `members` to `[]` and run Build. That removes every person from the VPN. Build does not delete groups. Delete `vpn-users` by hand if you need to.
 3. **NPS on shuttle.** As `adm_mayonej` over the jump host.
    1. Export the NPS config: `netsh nps export filename="C:\ProgramData\Patchwork\nps\nps-before-ikev2.xml" exportPSK=YES`. The file holds the RADIUS secrets in clear text. Keep it on shuttle, readable by administrators only, and delete it when the VPN works.
-   2. Add a RADIUS client: name `thimble`, address 10.100.92.20, shared secret = the key from step 1. PowerShell: `New-NpsRadiusClient -Name thimble -Address 10.100.92.20 -SharedSecret (Read-Host)`.
-   3. Add a network policy "Patchwork IKEv2 VPN", above the default policies. Conditions: Windows Groups = `PATCHWORK\vpn-users`, Client IPv4 Address = 10.100.92.20, NAS Identifier = `thimble-ikev2`. Access: granted. Authentication methods: only EAP type "Microsoft: Secured password (EAP-MSCHAP v2)". Clear all "less secure" methods (MS-CHAP-v2, MS-CHAP, CHAP, PAP).
+   2. Add a RADIUS client: name `thimble`, address 10.92.3.20, shared secret = the key from step 1. PowerShell: `New-NpsRadiusClient -Name thimble -Address 10.92.3.20 -SharedSecret (Read-Host)`.
+   3. Add a network policy "Patchwork IKEv2 VPN", above the default policies. Conditions: Windows Groups = `PATCHWORK\vpn-users`, Client IPv4 Address = 10.92.3.20, NAS Identifier = `thimble-ikev2`. Access: granted. Authentication methods: only EAP type "Microsoft: Secured password (EAP-MSCHAP v2)". Clear all "less secure" methods (MS-CHAP-v2, MS-CHAP, CHAP, PAP).
    4. Make sure that the NPS server is registered in AD (member of "RAS and IAS Servers"). Otherwise NPS cannot read the dial-in properties.
    5. Turn on the NPS account lockout, below the AD lockout (10 tries): in `HKLM\SYSTEM\CurrentControlSet\Services\RemoteAccess\Parameters\AccountLockout`, set `MaxDenials` to 5 and `ResetTime (mins)` to 15. Then restart NPS (`Restart-Service IAS`). UDP 500 and 4500 are open to the internet. Without this, anyone who knows a UPN in `vpn-users` can guess passwords and lock the AD account. With it, NPS refuses after 5 failures and AD does not lock. The person can still be kept out of the VPN for 15 minutes. To unlock early, delete the value `<domain>:<user>` under that key.
    6. Export again: `netsh nps export filename="C:\ProgramData\Patchwork\nps\nps-after-ikev2.xml" exportPSK=YES`. The same rules apply to this file.
    Rollback: `netsh nps import filename="C:\ProgramData\Patchwork\nps\nps-before-ikev2.xml"`, or delete the client and the policy. Set `MaxDenials` to 0 to turn off the NPS lockout.
-4. **UniFi.** Forward UDP 500, UDP 4500 and TCP 80 from 69.54.28.49 to 10.100.92.20. Keep UDP 51822 for WireGuard. TCP 80 must stay open: certbot renews `vpn-le` on it every 60 days or so.
+4. **UniFi.** Forward UDP 500, UDP 4500 and TCP 80 from 69.54.28.49 to 10.92.3.20. Keep UDP 51822 for WireGuard. TCP 80 must stay open: certbot renews `vpn-le` on it every 60 days or so.
    Rollback: remove the three forwards.
 5. **Stage 1, firewall in accept mode.** Open the Proxmox console of thimble, logged in, before each apply. Set `vyos_ikev2_stage: 1`. Run `ansible-playbook vyos.yml --check --diff`, read the commands, then `ansible-playbook vyos.yml`. Test SSH from WireGuard and from spool, and a WireGuard client. Watch `show firewall ipv4 input filter` for some days: rule 999 counts what stage 5 will drop. Read the log lines of rule 999.
    Rollback: on the console, `configure`, `delete interfaces wireguard wg0 peer adam-sidwa`, `delete firewall`, `commit`, `save`, and set the stage back to 0. thimble had no firewall before. Delete the peer first: without the firewall, NAT 100 gives it the admin's network position.
@@ -476,7 +476,7 @@ Do the steps in this order. Each step has its rollback.
 8. **Client tests.** Test from mobile data, not from the office network, so that the test uses the public name and the UniFi forwards.
    - Apple: open `files/vpn/patchwork-ikev2.mobileconfig` and install it (Settings > General > VPN & Device Management on iOS, System Settings > Privacy & Security > Profiles on macOS). Enter the daily account (`jasper@patchworklabs.org`) and the password.
    - Windows: `powershell -ExecutionPolicy Bypass -File .\Add-PatchworkVpn.ps1`, then connect in Settings.
-   - Test: `ping 10.100.90.10`, `nslookup loom.patchwork.internal 10.100.90.10`, SSH to a lab host. A public site must not go through the VPN (the public address stays the mobile one). On Windows, `route print` must not show 10.0.0.0/8 on the VPN.
+   - Test: `ping 10.90.3.10`, `nslookup loom.patchwork.internal 10.90.3.10`, SSH to a lab host. A public site must not go through the VPN (the public address stays the mobile one). On Windows, `route print` must not show 10.0.0.0/8 on the VPN.
    - Test the refusals: a wrong password, a person not in `vpn-users`, and `adm_mayonej` (Protected Users). Each must fail. NPS logs event 6273 (refused) and 6272 (granted) in the Security log on shuttle.
 9. **Stage 5, input default drop.** On the console, with an SSH session open from WireGuard:
 
@@ -490,7 +490,7 @@ Do the steps in this order. Each step has its rollback.
    Open a new SSH session from WireGuard and from spool. Connect a WireGuard client and an IKEv2 client. If all works, type `confirm`, then `save`. If you do not confirm in 10 minutes, VyOS reboots with the saved config. The action is `reboot` unless `system config-management commit-confirm action` says other. Do not `save` before `confirm`. Then set `vyos_ikev2_stage: 5` and run `--check --diff`: it must show no changes.
    Rollback: `set firewall ipv4 input filter default-action accept`, `commit`, `save`, stage 4.
 10. **Later (phase 2, not in this change).**
-    1. Add UniFi static routes: 10.100.79.0/24 and 10.100.93.0/24 via 10.100.92.20.
+    1. Add UniFi static routes: 10.100.79.0/24 and 10.100.93.0/24 via 10.92.3.20.
     2. Remove the source NAT: `delete nat source rule 100`, `delete nat source rule 110` (and `nat66` rule 100). Servers then see each client address.
     3. Add firewall rules per person on spool and the servers (`../ad/TIERING.md`).
     4. Retire WireGuard when every person uses IKEv2: delete `wg0`, NAT 100, `nat66` 100, input rule 50, the UniFi forward for UDP 51822, and 10.100.79.0/24 in `SSH-SOURCES`.

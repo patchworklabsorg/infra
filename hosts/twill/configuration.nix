@@ -1,4 +1,4 @@
-# twill — Selvage host (pve01 VMID 363, 10.100.90.63, 3 GB, 20 GB disk):
+# twill — Selvage host (pve01 VMID 363, 10.90.3.63, 3 GB, 20 GB disk):
 # production and staging.
 #
 # One app per VM. Selvage holds a Slack admin token (xoxp) and reads the
@@ -24,7 +24,7 @@
   ];
 
   networking.hostName = "twill";
-  patchwork.lanAddress = "10.100.90.63";
+  patchwork.lanAddress = "10.90.3.63";
   patchwork.banner.role = "selvage host";
 
   virtualisation.docker.enable = true;

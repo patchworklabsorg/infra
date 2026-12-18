@@ -1,4 +1,4 @@
-# hank — Stash host (pve01 VMID 362, 10.100.90.62, 6 GB, 80 GB disk)
+# hank — Stash host (pve01 VMID 362, 10.90.3.62, 6 GB, 80 GB disk)
 #
 # One app per VM. Sudo and the docker group are root here, so only the
 # break-glass admins (modules/common) and lnx-hank-admins get them. Only this
@@ -25,7 +25,7 @@
   ];
 
   networking.hostName = "hank";
-  patchwork.lanAddress = "10.100.90.62";
+  patchwork.lanAddress = "10.90.3.62";
   patchwork.banner.role = "stash host";
 
   virtualisation.docker.enable = true;

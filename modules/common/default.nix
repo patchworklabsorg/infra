@@ -46,7 +46,7 @@ in
     lanAddress = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      example = "10.100.90.55";
+      example = "10.90.3.55";
       description = ''
         Static address on ens18 (/24). Infra hosts sit in .1-.99, which the
         PW DHCP scope excludes, so they cannot use DHCP. null means DHCP.
@@ -55,9 +55,9 @@ in
 
     lanGateway = lib.mkOption {
       type = lib.types.str;
-      # VERIFY before the first install: read it from the UniFi gateway or
-      # from `ip route` on skein while it still runs Ubuntu.
-      default = "10.100.90.1";
+      # PW-Servers, renumbered from 10.100.90.0/24 on 2026-12-17
+      # (jaspermayone/infra docs/renumber-core.md).
+      default = "10.90.3.1";
       description = "Default gateway when lanAddress is set.";
     };
 
@@ -69,8 +69,8 @@ in
       # refuses, and every lookup waits for the timeout (see saker and the mrm
       # hosts in jaspermayone/infra).
       default = [
-        "10.100.90.10"
-        "10.100.90.11"
+        "10.90.3.10"
+        "10.90.3.11"
       ];
       description = "DNS servers for the lab interface.";
     };
@@ -89,7 +89,14 @@ in
                 address = cfg.lanAddress;
                 prefixLength = 24;
               }
-            ];
+            ]
+            # Renumber bridge (jaspermayone/infra docs/renumber-core.md): the
+            # old 10.100.90.x address stays as a second /24, and the gateway
+            # routes it here, until no client uses it. Remove with the bridges.
+            ++ lib.optional (lib.hasPrefix "10.90.3." cfg.lanAddress) {
+              address = "10.100.90." + lib.removePrefix "10.90.3." cfg.lanAddress;
+              prefixLength = 24;
+            };
           };
       defaultGateway = lib.mkIf (cfg.lanAddress != null) {
         address = cfg.lanGateway;

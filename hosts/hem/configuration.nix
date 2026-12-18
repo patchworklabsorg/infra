@@ -1,4 +1,4 @@
-# hem — both staging clusters (pve01 VMID 358, 10.100.90.58, 2 GB)
+# hem — both staging clusters (pve01 VMID 358, 10.90.3.58, 2 GB)
 #
 # patchwork_central on 5432 and patchwork_central_restricted on 5433, each in
 # its own NixOS container, so they are two clusters with separate data
@@ -116,7 +116,7 @@ in
   ];
 
   networking.hostName = "hem";
-  patchwork.lanAddress = "10.100.90.58";
+  patchwork.lanAddress = "10.90.3.58";
   patchwork.banner.role = "staging db";
 
   containers = lib.mapAttrs (_: container) clusters;

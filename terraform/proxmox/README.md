@@ -6,14 +6,14 @@ This root manages the Patchwork NixOS VMs on the Proxmox node `pve01`. It uses t
 
 | Host | VMID | Address | Memory |
 |---|---|---|---|
-| `warp` | 356 | 10.100.90.56 | 6 GB |
-| `skein` | 355 | 10.100.90.55 | 4 GB |
-| `seam` | 357 | 10.100.90.57 | 2 GB |
-| `hem` | 358 | 10.100.90.58 | 2 GB |
-| `batting` | 360 | 10.100.90.60 | 4 GB |
-| `weft` | 361 | 10.100.90.61 | 4 GB |
-| `hank` | 362 | 10.100.90.62 | 6 GB |
-| `twill` | 363 | 10.100.90.63 | 3 GB |
+| `warp` | 356 | 10.90.3.56 | 6 GB |
+| `skein` | 355 | 10.90.3.55 | 4 GB |
+| `seam` | 357 | 10.90.3.57 | 2 GB |
+| `hem` | 358 | 10.90.3.58 | 2 GB |
+| `batting` | 360 | 10.90.3.60 | 4 GB |
+| `weft` | 361 | 10.90.3.61 | 4 GB |
+| `hank` | 362 | 10.90.3.62 | 6 GB |
+| `twill` | 363 | 10.90.3.63 | 3 GB |
 
 hem, batting and weft are in the state (created with `qm create` and `tofu import`). To change one VM, target it, for example `tofu apply -target='proxmox_virtual_environment_vm.nixos["weft"]'`. A plan for an imported VM shows `agent.timeout` 15m to 2m. That value is only in the state.
 
@@ -34,7 +34,7 @@ Cores and disk sizes in `variables.tf` are starting values. Check them before th
 
 | Host | VMID | Address | Memory | Cores | Disk |
 |---|---|---|---|---|---|
-| `spool` | 359 | 10.100.90.59 | 8 GB | 2 | 60 GB |
+| `spool` | 359 | 10.90.3.59 | 8 GB | 2 | 60 GB |
 
 - OVMF (UEFI) with pre-enrolled Secure Boot keys, a TPM 2.0 state disk, machine `q35`, OS type `win11` (Windows 11 and Server 2022/2025).
 - The disk is `sata0` and the NIC is `e1000e`. The Windows installer has drivers for both, so you do not need the virtio-win ISO.
@@ -87,7 +87,7 @@ flowchart LR
 - It wipes the disk and makes three GPT partitions: EFI (260 MB, FAT32), MSR (16 MB) and Windows (the rest, NTFS, `C:`).
 - It accepts the EULA and skips the OOBE screens.
 - It sets the computer name `SPOOL` and the time zone "Eastern Standard Time".
-- It sets the static address 10.100.90.59/24, the gateway and the DNS servers on the NIC `Ethernet`. If that NIC name is wrong, `spool-setup.ps1` sets the address on the first connected NIC.
+- It sets the static address 10.90.3.59/24, the gateway and the DNS servers on the NIC `Ethernet`. If that NIC name is wrong, `spool-setup.ps1` sets the address on the first connected NIC.
 - It turns on RDP with NLA off and TLS on (`ad/TIERING.md`, decision 3).
 - It keeps the built-in "Remote Desktop" firewall rules off. It adds one rule, `Spool-RDP-VPN`: TCP 3389 only from 10.100.79.0/24, the Patchwork VPN clients.
 - It stops the Print Spooler service and disables it.
@@ -116,14 +116,14 @@ Keep the ISO on the node only during the install. Delete `spool/out/` after the 
 
 #### Steps
 
-1. Check that VMID 359 and 10.100.90.59 are free: `pvesh get /cluster/resources --type vm` on pve01, and `Resolve-DnsName 10.100.90.59` or a ping in the lab.
+1. Check that VMID 359 and 10.90.3.59 are free: `pvesh get /cluster/resources --type vm` on pve01, and `Resolve-DnsName 10.90.3.59` or a ping in the lab.
 2. Check the committed memory on pve01 (see "Memory warning").
-3. Confirm the gateway. Read option 3 (Router) of the 10.100.90.0/24 DHCP scope on loom: `Get-DhcpServerv4OptionValue -ScopeId 10.100.90.0 -OptionId 3`. The default in the script is 10.100.90.1.
+3. Confirm the gateway. Read option 3 (Router) of the 10.90.3.0/24 DHCP scope on loom: `Get-DhcpServerv4OptionValue -ScopeId 10.90.3.0 -OptionId 3`. The default in the script is 10.90.3.1.
 4. Build the answer ISO. Set `GATEWAY`, `DNS1` or `DNS2` if they are not the defaults:
 
    ```bash
    cd terraform/proxmox
-   GATEWAY=10.100.90.1 DNS1=10.100.90.10 DNS2=10.100.90.11 ./spool/build-unattend.sh
+   GATEWAY=10.90.3.1 DNS1=10.90.3.10 DNS2=10.90.3.11 ./spool/build-unattend.sh
    ```
 
 5. Plan only the Windows resources:
@@ -150,7 +150,7 @@ Keep the ISO on the node only during the install. Delete `spool/out/` after the 
 #### Check the install
 
 - The VM runs: `qm status 359` on pve01, or the Proxmox UI.
-- Port 3389 answers from the VPN: `nc -vz 10.100.90.59 3389` on remus, with the VPN on.
+- Port 3389 answers from the VPN: `nc -vz 10.90.3.59 3389` on remus, with the VPN on.
 - From an address outside 10.100.79.0/24, port 3389 must not answer.
 - The Proxmox console shows the logon screen of `SPOOL`.
 
@@ -159,7 +159,7 @@ Keep the ISO on the node only during the install. Delete `spool/out/` after the 
 The join is a manual step. The answer file does not join, because a join needs a domain credential in the ISO.
 
 1. Copy the local password: `./spool/show-password.sh --copy`.
-2. Log on to `spool` as `.\Administrator`. Use RDP from the VPN to 10.100.90.59: save the password in the connection, because NLA is off and the logon screen does not take a paste. Or type it in the Proxmox console of VMID 359.
+2. Log on to `spool` as `.\Administrator`. Use RDP from the VPN to 10.90.3.59: save the password in the connection, because NLA is off and the logon screen does not take a paste. Or type it in the Proxmox console of VMID 359.
 3. In PowerShell as Administrator, run:
 
    ```powershell
@@ -175,7 +175,7 @@ The join is a manual step. The answer file does not join, because a join needs a
 #### First RDP
 
 1. Connect the VPN.
-2. Open an RDP connection to `spool.patchwork.internal` (or 10.100.90.59).
+2. Open an RDP connection to `spool.patchwork.internal` (or 10.90.3.59).
 3. NLA is off, so the client does not ask for a password first. The `spool` logon screen opens.
 4. Log on as `PATCHWORK\adm_mayonej`.
 

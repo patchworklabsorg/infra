@@ -9,8 +9,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "filter_plugins"))
 from vyos_secrets import vyos_split_secrets  # noqa: E402
 
 TEMPLATE = os.path.join(HERE, "..", "templates", "vyos", "thimble.conf.j2")
-RADIUS_KEY = "vpn_ipsec_remote_access_radius_server_10_100_90_14_key"
-PW_NETS = ["10.100.90.0/24", "10.100.91.0/24", "10.100.92.0/24"]
+RADIUS_KEY = "vpn_ipsec_remote_access_radius_server_10_90_3_14_key"
+# Old and new ranges while the renumber bridge stands (jaspermayone/infra
+# docs/renumber-core.md). Drop the 10.100.x entries with the bridges.
+PW_NETS = ["10.100.90.0/24", "10.100.91.0/24", "10.100.92.0/24",
+           "10.90.3.0/24", "10.91.3.0/24", "10.92.3.0/24"]
 
 try:
     import jinja2
@@ -69,20 +72,23 @@ class ThimbleStages(unittest.TestCase):
         text = "\n".join(self.render(1))
         for want in ("destination port '22'", "destination port '51822'",
                      "destination port '500,4500'", "destination port '80'",
+                     "input filter rule 80 destination address '10.92.3.20'",
                      "state 'established'", "inbound-interface name 'lo'"):
             self.assertIn(want, text)
-        for net in ("10.100.79.0/24", "10.100.90.0/24", "10.100.93.0/24"):
+        for net in ("10.100.79.0/24", "10.100.90.0/24", "10.90.3.0/24", "10.100.93.0/24"):
             self.assertIn(f"set firewall group network-group SSH-SOURCES network '{net}'", text)
 
     def test_adam_peer_reaches_ssh_on_weft_only(self):
-        # The peer is NATed to 10.100.92.20 like the admin peers (TIERING.md),
+        # The peer is NATed to thimble's address like the admin peers (TIERING.md),
         # so the forward rules must limit it to weft:22 at every stage with a
         # firewall, and it gets no IPv6 address (there is no IPv6 firewall).
         for stage in range(1, 6):
             text = "\n".join(self.render(stage))
             for want in ("forward filter rule 40 action 'accept'",
                          "forward filter rule 40 source address '10.100.79.4'",
-                         "forward filter rule 40 destination address '10.100.90.61'",
+                         "forward filter rule 40 destination group address-group 'WEFT'",
+                         "address-group WEFT address '10.90.3.61'",
+                         "address-group WEFT address '10.100.90.61'",
                          "forward filter rule 40 destination port '22'",
                          "forward filter rule 40 protocol 'tcp'",
                          "forward filter rule 41 action 'drop'",

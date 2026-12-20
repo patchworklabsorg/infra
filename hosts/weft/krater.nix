@@ -35,7 +35,9 @@
 #
 # Krater Compute is on in staging with its own Vast key in
 # secrets/krater-staging-vast-key.age (Krater's docs/compute/README.md). To
-# turn it off, set compute.enable = false; keep the secrets.
+# turn it off, set compute.enable = false; keep the secrets. Staging also
+# rents on Lambda with secrets/krater-staging-lambda-key.age (Krater's
+# docs/compute/lambda.md); compute.lambda.enable = false turns only that off.
 #
 # Project secrets (a member's HF_TOKEN for their jobs) need
 # secrets/krater-staging-project-secrets-key.age: one Fernet key per line,
@@ -130,6 +132,10 @@ in
         file = ../../secrets/krater-staging-vast-key.age;
         mode = "400";
       };
+      krater-staging-lambda-key = {
+        file = ../../secrets/krater-staging-lambda-key.age;
+        mode = "400";
+      };
     })
   ];
 
@@ -167,6 +173,7 @@ in
             envFile
             ../../secrets/krater-staging-project-secrets-key.age
             ../../secrets/krater-staging-vast-key.age
+            ../../secrets/krater-staging-lambda-key.age
           ]
         );
       in
@@ -210,6 +217,15 @@ in
     compute.enable = true;
     compute.labelPrefix = "krater-staging-";
     compute.vastKeyFile = config.age.secrets.krater-staging-vast-key.path;
+    # Lambda too, for Adam's test runs: the Ganymede Lambda account (a $500
+    # credit grant). The SSH key is only there because Lambda's launch needs
+    # one; nobody holds its private half. Labels share the prefix above, so
+    # no other deployment on that Lambda account may use it either.
+    compute.lambda = {
+      enable = true;
+      keyFile = config.age.secrets.krater-staging-lambda-key.path;
+      sshKeyName = "krater-staging";
+    };
     # A backup is in 1Password (Patchwork Labs, "Krater staging Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-staging-project-secrets-key.path;
 

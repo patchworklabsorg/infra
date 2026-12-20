@@ -135,6 +135,13 @@ in
     weft
   ];
 
+  # The Lambda API key Krater staging's Compute also rents with: the bare
+  # key, nothing else in the file. Only Krater's worker reads it.
+  "krater-staging-lambda-key.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Krater staging's project-secrets keys: Fernet keys, one per line, newest
   # first. Only Krater's portal reads it. Losing it loses every stored
   # project secret.

@@ -101,7 +101,8 @@ let
     KRATER_WEAVE_MODE = "live";
     KRATER_WEAVE_ISSUER = cfg.weave.issuer;
     KRATER_WEAVE_CLIENT_ID = cfg.weave.clientId;
-    KRATER_COMPUTE_MODE = if cfg.compute.enable then "vast" else "off";
+    # With Lambda on, the provider list replaces the single-provider switch (Krater refuses both disagreeing).
+    KRATER_COMPUTE_MODE = if cfg.compute.enable && !cfg.compute.lambda.enable then "vast" else "off";
     # Live even with compute off: the budget estimator's GPU prices come from a public catalog on GitHub.
     KRATER_PRICING_MODE = "live";
     KRATER_SLACK_MODE = "live";
@@ -121,6 +122,14 @@ let
     # Never null here: an assertion requires it when compute is on.
     KRATER_COMPUTE_LABEL_PREFIX = toString cfg.compute.labelPrefix;
     KRATER_COMPUTE_RUNNER_URL = cfg.compute.runnerUrl;
+  }
+  // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable) {
+    KRATER_COMPUTE_PROVIDERS = "vast,lambda";
+    KRATER_LAMBDA_MODE = "live";
+    KRATER_LAMBDA_SSH_KEY_NAME = cfg.compute.lambda.sshKeyName;
+  }
+  // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable && cfg.compute.lambda.regions != [ ]) {
+    KRATER_LAMBDA_REGIONS = lib.concatStringsSep "," cfg.compute.lambda.regions;
   }
   // lib.optionalAttrs (cfg.weave.cliClientId != "") {
     KRATER_WEAVE_CLI_CLIENT_ID = cfg.weave.cliClientId;
@@ -180,7 +189,7 @@ let
     } > ${envDir}/web.env
   '';
 
-  # The worker's env: app.env plus the Vast key. Nothing else ever gets the key.
+  # The worker's env: app.env plus the Vast key (and Lambda's, when on). Nothing else ever gets the keys.
   writeWorkerEnv = pkgs.writeShellScript "${prefix}-worker-env" ''
     set -euo pipefail
     umask 077
@@ -188,6 +197,9 @@ let
       cat ${envDir}/app.env
       ${lib.optionalString cfg.compute.enable ''
         echo "KRATER_VAST_API_KEY=$(tr -d '[:space:]' < ${cfg.compute.vastKeyFile})"
+      ''}
+      ${lib.optionalString (cfg.compute.enable && cfg.compute.lambda.enable) ''
+        echo "KRATER_LAMBDA_API_KEY=$(tr -d '[:space:]' < ${cfg.compute.lambda.keyFile})"
       ''}
     } > ${envDir}/worker.env
   '';
@@ -592,6 +604,33 @@ in
         defaultText = lib.literalExpression ''"https://''${domain}"'';
         description = "Where rented machines reach Krater (the runner downloads itself from here and reports to it).";
       };
+      lambda = {
+        enable = lib.mkEnableOption ''
+          renting on Lambda's GPU cloud too (KRATER_COMPUTE_PROVIDERS=vast,lambda; Krater's docs/compute/lambda.md).
+          Needs compute.enable and a Krater build with Lambda (patchworklabsorg/krater#119 and #120): an older build
+          ignores the provider list and, with KRATER_COMPUTE_MODE off, rents nothing
+        '';
+        keyFile = lib.mkOption {
+          type = lib.types.nullOr lib.types.path;
+          default = null;
+          description = "File holding the Lambda API key (an agenix secret, the bare key). Read into the worker's env only.";
+        };
+        sshKeyName = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          example = "krater-staging";
+          description = ''
+            Name of an SSH key in the Lambda account. Lambda launches need one; nobody logs in with it, so its
+            private half can be thrown away.
+          '';
+        };
+        regions = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          example = [ "us-east-1" ];
+          description = "Lambda regions Krater may rent in. Empty: any.";
+        };
+      };
     };
 
     extraEnv = lib.mkOption {
@@ -765,6 +804,12 @@ in
               # The Traefik fragment routes to `port`, which serves only while the blue slot does.
               assertion = cfg.blueGreen.enable -> !cfg.traefik.enable;
               message = "patchwork.services.${optName}.blueGreen needs nginx (upstreamFile), not the traefik fragment";
+            }
+            {
+              assertion =
+                cfg.compute.lambda.enable
+                -> cfg.compute.enable && cfg.compute.lambda.keyFile != null && cfg.compute.lambda.sshKeyName != "";
+              message = "patchwork.services.${optName}.compute.lambda needs compute.enable, keyFile and sshKeyName";
             }
             {
               assertion = cfg.compute.enable -> cfg.compute.labelPrefix != null;

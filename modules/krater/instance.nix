@@ -292,9 +292,9 @@ let
   # `port`, green on `blueGreen.standbyPort`), waits for its /healthz to answer 200, points nginx at it
   # (`blueGreen.upstreamFile`, then a reload, which lets requests in flight finish), and only then
   # stops the old container, giving uvicorn 30 s to finish its requests. A release that never gets
-  # healthy is removed and the old one keeps serving. Run again with the same release (a reboot,
-  # a second restart), it changes nothing. The containers are Docker's (--restart unless-stopped),
-  # not systemd units, so a restart of this unit never stops the one serving.
+  # healthy is removed and the old one keeps serving. Run again with the same release and settings (a
+  # reboot, a second restart), it changes nothing. The containers are Docker's (--restart
+  # unless-stopped), not systemd units, so a restart of this unit never stops the one serving.
   activeFile = "${stateDir}/active-slot";
   # The follow timer's health check: the serving slot's port, read at run time under blue/green.
   healthPort = if cfg.blueGreen.enable then "$port" else toString cfg.port;
@@ -318,6 +318,10 @@ let
       fi
       ${writeAppEnv}
       ${writeWebEnv}
+      # The serving container's settings: its env file and the module's env. A container started with
+      # other settings is replaced even when its image is the same, so a changed secret or option
+      # reaches the site (the restart triggers alone would find the image serving and change nothing).
+      envsum=$( { cat ${envDir}/web.env; printf '%s\n' ${lib.escapeShellArg (envArgs appEnv)}; } | sha256sum | cut -d' ' -f1)
 
       port_of() {
         if [ "$1" = blue ]; then echo ${toString (slotPort "blue")}; else echo ${toString (slotPort "green")}; fi
@@ -350,6 +354,7 @@ let
       fi
       if [ -n "$active" ] && running "$active" \
         && [ "$(docker inspect --format '{{.Config.Image}}' "${prefix}-web-$active")" = "$image" ] \
+        && [ "$(docker inspect --format '{{index .Config.Labels "krater.env"}}' "${prefix}-web-$active")" = "$envsum" ] \
         && healthy "$active"; then
         serve "$active"
         echo "$image" > ${envDir}/image
@@ -403,6 +408,7 @@ let
         --publish "127.0.0.1:$(port_of "$new"):8000" \
         --env-file ${envDir}/web.env \
         ${envArgs appEnv} \
+        --label "krater.env=$envsum" \
         --restart unless-stopped \
         --log-driver journald \
         --log-opt tag=${prefix}-web \

@@ -99,6 +99,21 @@ locals {
       wiki        = false
       projects    = false
     }
+    # Fork of apptainer/apptainer. Merge commits only: the sync-upstream workflow
+    # checks which upstream release `patchwork` already has through the merge
+    # history, and a squash merge would break that check.
+    "apptainer" = {
+      description    = "Patchwork Labs fork of Apptainer, the rootless container runtime behind Krater Compute"
+      visibility     = "public"
+      homepage_url   = "https://patchworklabs.org"
+      default_branch = "patchwork"
+      wiki           = false
+      projects       = false
+      issues         = false
+      merge_commit   = true
+      squash_merge   = false
+      delete_branch  = true
+    }
   }
 
   # Org owners. Everyone else is a member.

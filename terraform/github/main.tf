@@ -7,18 +7,18 @@ resource "github_repository" "repo" {
   homepage_url = try(each.value.homepage_url, null)
   archived     = try(each.value.archived, false)
 
-  has_issues      = true
+  has_issues      = try(each.value.issues, true)
   has_wiki        = each.value.wiki
   has_projects    = each.value.projects
   has_discussions = false
   is_template     = false
 
   allow_merge_commit     = try(each.value.merge_commit, false)
-  allow_squash_merge     = true
+  allow_squash_merge     = try(each.value.squash_merge, true)
   allow_rebase_merge     = try(each.value.rebase_merge, false)
   allow_auto_merge       = false
   allow_update_branch    = try(each.value.update_branch, false)
-  delete_branch_on_merge = false
+  delete_branch_on_merge = try(each.value.delete_branch, false)
 
   squash_merge_commit_title   = "COMMIT_OR_PR_TITLE"
   squash_merge_commit_message = "COMMIT_MESSAGES"

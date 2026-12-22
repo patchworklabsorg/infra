@@ -55,7 +55,7 @@ The lab hosts below are NixOS VMs on pve01, VLAN 90 (`patchwork.internal`). alas
 | `batting` | 360 | 10.90.3.60 | 4 GB | Quilt prod + staging. nginx on `tailscale0:80` for alastor. |
 | `weft` | 361 | 10.90.3.61 | 4 GB | Krater staging, and Krater production (off until its switch). nginx on `tailscale0:80` for alastor. |
 | `hank` | 362 | 10.90.3.62 | 6 GB | Stash prod + staging. 80 GB disk for the archived files. nginx on `tailscale0:80` for alastor. |
-| `twill` | 363 | 10.90.3.63 | 3 GB | Selvage prod + staging (declared, not built yet). nginx on `tailscale0:80` for alastor, Selvage's public paths only. |
+| `twill` | 363 | 10.90.3.63 | 3 GB | Selvage prod + staging. nginx on `tailscale0:80` for alastor, Selvage's public paths only. |
 
 The Windows hosts are managed by Ansible (`ansible/`):
 
@@ -80,7 +80,7 @@ flowchart LR
   weft -. "staging :5432" .-> hem
   hank -- "tailnet :5432" --> skein["skein: patchwork_central"]
   hank -. "staging :5432" .-> hem
-  alastor -- "tailnet, HTTP :80" --> twill["twill: Selvage (not built yet)"]
+  alastor -- "tailnet, HTTP :80" --> twill["twill: Selvage"]
   twill -- "tailnet :5432" --> skein
   twill -- "tailnet :5432" --> seam
 ```

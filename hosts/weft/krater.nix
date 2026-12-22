@@ -287,8 +287,7 @@ in
 
     # Deploys with no gap: each release starts beside the running one (blue on
     # 3010, green on 3020) and nginx switches once it answers /healthz
-    # (modules/krater, "Blue/green portal"). On staging first; production
-    # follows once staging has deployed this way.
+    # (modules/krater, "Blue/green portal").
     blueGreen.enable = true;
   };
 
@@ -316,6 +315,9 @@ in
     # while: `touch /var/lib/krater-prod/follow-hold`.
     follow.branch = "production";
     follow.ancestorOf = "main";
+
+    # Deploys with no gap, as on staging: blue on 3012, green on 3022.
+    blueGreen.enable = true;
 
     # Before each deploy, krater-prod-follow dumps the `krater` schema to
     # /var/lib/krater-prod/backups on weft (the last 14). A failed dump stops

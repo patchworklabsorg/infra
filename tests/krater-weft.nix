@@ -102,13 +102,20 @@ let
       # With partOf, a deploy would stop the worker before the new release even starts.
       && svc.krater-worker.partOf == [ ]
       && svc.krater-worker.serviceConfig.TimeoutStopSec == 150;
-    # Production stays as it was until it is turned on there.
-    "production is not blue/green yet" =
-      !prod.patchwork.services.krater-production.blueGreen.enable
-      && !(lib.hasInfix "krater-prod-web {" prod.services.nginx.appendHttpConfig)
-      && pvc.krater-prod-web.serviceConfig.Type == "simple"
-      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires
-      && pvc.krater-prod-worker.partOf == [ "krater-prod-web.service" ];
+    # Production deploys the same way, with its own upstream, state directory and ports.
+    "production is blue/green" =
+      prod.patchwork.services.krater-production.blueGreen.enable
+      && prod.patchwork.services.krater-production.blueGreen.standbyPort == 3022
+      && lib.hasInfix "upstream krater-prod-web {" prod.services.nginx.appendHttpConfig
+      && lib.hasInfix "include /var/lib/krater-prod/nginx-upstream.conf;" prod.services.nginx.appendHttpConfig
+      && prod.services.nginx.enableReload
+      && pvc.krater-prod-web.serviceConfig.Type == "oneshot"
+      && pvc.krater-prod-web.serviceConfig.RemainAfterExit
+      && lib.elem "f /var/lib/krater-prod/nginx-upstream.conf 0644 root root - server 127.0.0.1:3012;" prod.systemd.tmpfiles.rules
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires)
+      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants
+      && pvc.krater-prod-worker.partOf == [ ]
+      && pvc.krater-prod-worker.serviceConfig.TimeoutStopSec == 150;
     "storage vhost" =
       vhosts.krater-storage.serverName == "krater-staging-storage.patchworklabs.org"
       && vhosts.krater-storage.locations."/".proxyPass == "http://127.0.0.1:3011";
@@ -211,7 +218,7 @@ let
       && prod.systemd.units ? "krater-prod-network.service";
     "production vhosts when on" =
       pvhosts.krater-prod.serverName == "krater.patchworklabs.org"
-      && pvhosts.krater-prod.locations."/".proxyPass == "http://127.0.0.1:3012"
+      && pvhosts.krater-prod.locations."/".proxyPass == "http://krater-prod-web"
       && pvhosts.krater-prod-storage.serverName == "krater-storage.patchworklabs.org"
       && pvhosts.krater-prod-storage.locations."/".proxyPass == "http://127.0.0.1:3013";
     "production uses weave production" =
@@ -314,15 +321,20 @@ pkgs.runCommand "krater-weft" { } ''
   # lib.escapeShellArg quotes the pair, because of the "=".
   grep -F -- "--env 'KRATER_EDGE_PING_EXPECTED=true'" ${svc.krater-worker.serviceConfig.ExecStart}
   grep -F -- "--env 'KRATER_EDGE_PING_EXPECTED=true'" ${pvc.krater-prod-worker.serviceConfig.ExecStart}
-  # Production keeps its one container and its prepare script.
-  for f in ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList pvc.krater-prod-web.serviceConfig.ExecStartPre))}; do
-    if grep -qF 'alembic upgrade head' "$f"; then
-      test "$(grep -cF -- "$skein" "$f")" = 3
-      grep -F 'from krater.config import get_settings; get_settings()' "$f"
-      prepare=1
-    fi
-  done
-  test "''${prepare:-0}" = 1
+  # Production's script does the same with its own names, ports, state and database host.
+  pconverge=${pvc.krater-prod-web.serviceConfig.ExecStart}
+  test "$(grep -cF -- "$skein" "$pconverge")" = 4
+  grep -F -- "$skein" ${pvc.krater-prod-worker.serviceConfig.ExecStart}
+  grep -F 'from krater.config import get_settings; get_settings()' "$pconverge"
+  grep -F 'alembic upgrade head' "$pconverge"
+  grep -F 'echo 3012; else echo 3022;' "$pconverge"
+  grep -F 'docker stop --time 30 "krater-prod-web-$old"' "$pconverge"
+  grep -F 'systemctl --no-block try-restart krater-prod-worker.service' "$pconverge"
+  grep -F '/var/lib/krater-prod/nginx-upstream.conf' "$pconverge"
+  grep -F '/var/lib/krater-prod/active-slot' "$pconverge"
+  # Neither script touches the other site's containers, worker or files.
+  if grep -E '"krater-web-|krater-worker\.service|/var/lib/krater/|/run/krater/|--network krater ' "$pconverge"; then exit 1; fi
+  absent 'krater-prod' "$converge"
   absent "--add-host" ${svc.krater-storage.serviceConfig.ExecStart}
 
   grep -F -- '--env VOLUME_MAX=16' ${svc.krater-storage.serviceConfig.ExecStart}
@@ -345,7 +357,6 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F -- "$skein" ${pvc.krater-prod-web.serviceConfig.ExecStart}
   absent "hem.wildebeest-stargazer.ts.net" ${pvc.krater-prod-web.serviceConfig.ExecStart}
   grep -F -- '--network krater-prod ' ${pvc.krater-prod-web.serviceConfig.ExecStart}
-  grep -F -- '--publish 127.0.0.1:3012:8000' ${pvc.krater-prod-web.serviceConfig.ExecStart}
   grep -F -- '--publish 127.0.0.1:3013:8333' ${pvc.krater-prod-storage.serviceConfig.ExecStart}
   grep -F -- '/var/lib/krater-prod/storage:/data' ${pvc.krater-prod-storage.serviceConfig.ExecStart}
   grep -F 'docker image ls krater-prod ' ${pvc.krater-prod-build.serviceConfig.ExecStart}
@@ -372,7 +383,9 @@ pkgs.runCommand "krater-weft" { } ''
   absent '/var/lib/krater/source-rev' ${pvc.krater-prod-follow.serviceConfig.ExecStart}
   # Only a commit on main deploys to production, and only once it answers.
   grep -F 'compare/main...$remote' ${pvc.krater-prod-follow.serviceConfig.ExecStart}
-  grep -F 'http://127.0.0.1:3012/healthz/worker' ${pvc.krater-prod-follow.serviceConfig.ExecStart}
+  # Its follow asks the slot that serves.
+  grep -F 'port=3022; else port=3012;' ${pvc.krater-prod-follow.serviceConfig.ExecStart}
+  grep -F 'http://127.0.0.1:$port/healthz/worker' ${pvc.krater-prod-follow.serviceConfig.ExecStart}
   # Staging's follow asks the slot that serves.
   grep -F 'port=3020; else port=3010;' ${svc.krater-follow.serviceConfig.ExecStart}
   grep -F 'http://127.0.0.1:$port/healthz/worker' ${svc.krater-follow.serviceConfig.ExecStart}
@@ -383,7 +396,7 @@ pkgs.runCommand "krater-weft" { } ''
   # The password never reaches pg_dump's command line.
   grep -F 'PGPASSFILE' ${pvc.krater-prod-backup.serviceConfig.ExecStart}
   # An older release starts on a database a newer one migrated.
-  grep -rF 'The database is at a newer migration than this release' ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList pvc.krater-prod-web.serviceConfig.ExecStartPre))}
+  grep -F 'The database is at a newer migration than this release' "$pconverge"
   absent '"$url"' ${pvc.krater-prod-backup.serviceConfig.ExecStart}
   grep -F -- '--schema=krater' ${pvc.krater-prod-backup.serviceConfig.ExecStart}
   grep -F 'PGHOSTADDR=100.109.223.51' ${pvc.krater-prod-backup.serviceConfig.ExecStart}

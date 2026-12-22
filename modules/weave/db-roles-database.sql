@@ -192,6 +192,18 @@ BEGIN
   END LOOP;
 END $$;
 
+-- weave_read (Blazer) may read every table and view of the primary database and
+-- nothing else. The run after db:prepare covers a new table. In the queue
+-- database it gets no rights: job arguments are not for reports.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM weave_read;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM weave_read;
+REVOKE ALL ON SCHEMA public FROM weave_read;
+\if :is_primary
+  SELECT format('GRANT CONNECT ON DATABASE %I TO weave_read', current_database()) \gexec
+  GRANT USAGE ON SCHEMA public TO weave_read;
+  GRANT SELECT ON ALL TABLES IN SCHEMA public TO weave_read;
+\endif
+
 -- Guards on the columns that weave_app may change. They allow only the changes
 -- that the app makes, so a console cannot rewrite who used a past console or
 -- unlink a flagged command. The functions and triggers belong to weave_audit,

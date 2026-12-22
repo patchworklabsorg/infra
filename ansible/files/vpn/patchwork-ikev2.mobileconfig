@@ -11,8 +11,9 @@
     replaces the old one. Make new UUIDs only for a different profile.
   - The algorithms match the PW-IKE and PW-ESP groups on thimble (proposal 1:
     AES-256, SHA2-256, DH group 14). Change both sides together.
-  - Split tunnel: thimble sends only 10.100.90.0/24, 10.100.91.0/24 and
-    10.100.92.0/24 as traffic selectors. OverridePrimary 0 keeps other
+  - Split tunnel: thimble sends only 10.90.3.0/24, 10.91.3.0/24 and
+    10.92.3.0/24 (and the old 10.100.90-92 ranges until the renumber bridge
+    comes off) as traffic selectors. OverridePrimary 0 keeps other
     traffic off the VPN.
 -->
 <plist version="1.0">
@@ -105,8 +106,8 @@
         <string>Cleartext</string>
         <key>ServerAddresses</key>
         <array>
-          <string>10.100.90.10</string>
-          <string>10.100.90.11</string>
+          <string>10.90.3.10</string>
+          <string>10.90.3.11</string>
         </array>
         <key>SearchDomains</key>
         <array>

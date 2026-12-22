@@ -35,7 +35,9 @@
 #
 # Krater Compute is on in staging with its own Vast key in
 # secrets/krater-staging-vast-key.age (Krater's docs/compute/README.md). To
-# turn it off, set compute.enable = false; keep the secrets.
+# turn it off, set compute.enable = false; keep the secrets. Staging also
+# rents on Lambda with secrets/krater-staging-lambda-key.age (Krater's
+# docs/compute/lambda.md); compute.lambda.enable = false turns only that off.
 #
 # Project secrets (a member's HF_TOKEN for their jobs) need
 # secrets/krater-staging-project-secrets-key.age: one Fernet key per line,
@@ -130,6 +132,10 @@ in
         file = ../../secrets/krater-staging-vast-key.age;
         mode = "400";
       };
+      krater-staging-lambda-key = {
+        file = ../../secrets/krater-staging-lambda-key.age;
+        mode = "400";
+      };
     })
   ];
 
@@ -167,6 +173,7 @@ in
             envFile
             ../../secrets/krater-staging-project-secrets-key.age
             ../../secrets/krater-staging-vast-key.age
+            ../../secrets/krater-staging-lambda-key.age
           ]
         );
       in
@@ -210,6 +217,15 @@ in
     compute.enable = true;
     compute.labelPrefix = "krater-staging-";
     compute.vastKeyFile = config.age.secrets.krater-staging-vast-key.path;
+    # Lambda too, for Adam's test runs: the Ganymede Lambda account (a $500
+    # credit grant). The SSH key is only there because Lambda's launch needs
+    # one; nobody holds its private half. Labels share the prefix above, so
+    # no other deployment on that Lambda account may use it either.
+    compute.lambda = {
+      enable = true;
+      keyFile = config.age.secrets.krater-staging-lambda-key.path;
+      sshKeyName = "krater-staging";
+    };
     # A backup is in 1Password (Patchwork Labs, "Krater staging Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-staging-project-secrets-key.path;
 
@@ -217,6 +233,11 @@ in
     extraEnv = {
       KRATER_TRUSTED_PROXY_COUNT = trustedProxyCount;
       KRATER_STAGING = "true";
+      # alastor requests /healthz/edge every minute (krater-edge-ping in
+      # ../alastor/edge.nix). With this on, Krater counts a missing or stale
+      # ping as its own network being down: it holds what it would do about
+      # silent runners and alerts admins (patchworklabsorg/krater#84).
+      KRATER_EDGE_PING_EXPECTED = "true";
       # Krater sends its events to Quilt staging. Never set it to production
       # Quilt: staging events would land in the real books. Quilt staging
       # takes them only while its ganymede patch has stagingWeaveClientId as
@@ -333,6 +354,11 @@ in
       # archive. Stash takes them only while Krater's Weave app allows the
       # `stash` scope. Until then they wait in stash_archives and retry.
       KRATER_STASH_URL = "https://stash.patchworklabs.org";
+      # alastor requests /healthz/edge every minute while production's routes
+      # are on (krater-edge-ping in ../alastor/edge.nix). With this on, a
+      # missing or stale ping holds what Krater would do about silent runners
+      # and alerts admins (patchworklabsorg/krater#84).
+      KRATER_EDGE_PING_EXPECTED = "true";
       # Private channel for the worker's admin alerts.
       KRATER_SLACK_ALERTS_CHANNEL_ID = "C0CF352PB17";
     };

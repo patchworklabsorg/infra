@@ -9,7 +9,6 @@ let
   admins = [
     "jsp"
     "krn"
-    "yc"
   ];
 in
 {

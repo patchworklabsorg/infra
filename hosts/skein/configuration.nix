@@ -1,4 +1,4 @@
-# skein — patchwork_central, production (pve01 VMID 355, 10.100.90.55, 4 GB)
+# skein — patchwork_central, production (pve01 VMID 355, 10.90.3.55, 4 GB)
 #
 # Was an empty, AD-joined Ubuntu VM ("patchwork database VM" in
 # jaspermayone/infra's Ansible inventory). Rebuilt as NixOS, and joined again
@@ -23,7 +23,7 @@ in
   ];
 
   networking.hostName = "skein";
-  patchwork.lanAddress = "10.100.90.55";
+  patchwork.lanAddress = "10.90.3.55";
   patchwork.banner.role = "central db";
 
   patchwork.centralDb = {

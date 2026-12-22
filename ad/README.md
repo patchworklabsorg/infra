@@ -352,8 +352,8 @@ Both DCs serve LDAPS on TCP 636. Read on 2026-10-20 with `openssl s_client`:
 
 | DC | Certificate | Valid until |
 |---|---|---|
-| `loom.patchwork.internal` (10.100.90.10) | SAN `DNS:loom.patchwork.internal`. EKU server auth, client auth, smart card logon. Empty subject. | 2027-08-01 |
-| `spindle.patchwork.internal` (10.100.90.11) | SAN `DNS:spindle.patchwork.internal`. Same EKU. | 2027-08-01 |
+| `loom.patchwork.internal` (10.90.3.10) | SAN `DNS:loom.patchwork.internal`. EKU server auth, client auth, smart card logon. Empty subject. | 2027-08-01 |
+| `spindle.patchwork.internal` (10.90.3.11) | SAN `DNS:spindle.patchwork.internal`. Same EKU. | 2027-08-01 |
 
 The issuer is `CN=Patchwork-Issuing-CA` (bobbin, valid until 2031-08-01). Its issuer is `CN=Patchwork-Root-CA` (pattern, offline). AD CS renews the DC certificates by autoenrollment. Weave must trust the issuing CA and the root CA, and must verify the host name:
 

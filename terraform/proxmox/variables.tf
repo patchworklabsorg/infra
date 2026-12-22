@@ -56,35 +56,35 @@ variable "vms" {
       memory_mb = 6144
       cores     = 4
       disk_gb   = 40
-      ip        = "10.100.90.56"
+      ip        = "10.90.3.56"
     }
     skein = {
       vmid      = 355
       memory_mb = 4096
       cores     = 2
       disk_gb   = 40
-      ip        = "10.100.90.55"
+      ip        = "10.90.3.55"
     }
     seam = {
       vmid      = 357
       memory_mb = 2048
       cores     = 2
       disk_gb   = 20
-      ip        = "10.100.90.57"
+      ip        = "10.90.3.57"
     }
     hem = {
       vmid      = 358
       memory_mb = 2048
       cores     = 2
       disk_gb   = 20
-      ip        = "10.100.90.58"
+      ip        = "10.90.3.58"
     }
     batting = {
       vmid      = 360
       memory_mb = 4096
       cores     = 2
       disk_gb   = 20
-      ip        = "10.100.90.60"
+      ip        = "10.90.3.60"
     }
     # Krater: two SeaweedFS stores (production's up to 50 GB of members'
     # checkpoints and outputs), two image repositories and the BuildKit cache.
@@ -93,7 +93,7 @@ variable "vms" {
       memory_mb = 4096
       cores     = 2
       disk_gb   = 100
-      ip        = "10.100.90.61"
+      ip        = "10.90.3.61"
     }
     # Stash: the archive. More disk than the others, because the archived files live on it.
     hank = {
@@ -101,7 +101,7 @@ variable "vms" {
       memory_mb = 6144
       cores     = 2
       disk_gb   = 80
-      ip        = "10.100.90.62"
+      ip        = "10.90.3.62"
     }
     # Selvage: the Slack bot. Web and worker containers, no files of its own.
     twill = {
@@ -109,7 +109,7 @@ variable "vms" {
       memory_mb = 3072
       cores     = 2
       disk_gb   = 20
-      ip        = "10.100.90.63"
+      ip        = "10.90.3.63"
     }
   }
 }
@@ -133,7 +133,7 @@ variable "windows_iso_file_id" {
 }
 
 variable "spool" {
-  description = "The Tier 0 jump host spool (Windows Server 2025), VMID 359 at 10.100.90.59. The memory matches the live VM (8 GiB)."
+  description = "The Tier 0 jump host spool (Windows Server 2025), VMID 359 at 10.90.3.59. The memory matches the live VM (8 GiB)."
   type = object({
     vmid      = number
     memory_mb = number
@@ -147,7 +147,7 @@ variable "spool" {
     memory_mb = 8192
     cores     = 2
     disk_gb   = 60
-    ip        = "10.100.90.59"
+    ip        = "10.90.3.59"
   }
 }
 

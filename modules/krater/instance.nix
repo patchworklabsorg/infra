@@ -101,7 +101,8 @@ let
     KRATER_WEAVE_MODE = "live";
     KRATER_WEAVE_ISSUER = cfg.weave.issuer;
     KRATER_WEAVE_CLIENT_ID = cfg.weave.clientId;
-    KRATER_COMPUTE_MODE = if cfg.compute.enable then "vast" else "off";
+    # With Lambda on, the provider list replaces the single-provider switch (Krater refuses both disagreeing).
+    KRATER_COMPUTE_MODE = if cfg.compute.enable && !cfg.compute.lambda.enable then "vast" else "off";
     # Live even with compute off: the budget estimator's GPU prices come from a public catalog on GitHub.
     KRATER_PRICING_MODE = "live";
     KRATER_SLACK_MODE = "live";
@@ -121,6 +122,14 @@ let
     # Never null here: an assertion requires it when compute is on.
     KRATER_COMPUTE_LABEL_PREFIX = toString cfg.compute.labelPrefix;
     KRATER_COMPUTE_RUNNER_URL = cfg.compute.runnerUrl;
+  }
+  // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable) {
+    KRATER_COMPUTE_PROVIDERS = "vast,lambda";
+    KRATER_LAMBDA_MODE = "live";
+    KRATER_LAMBDA_SSH_KEY_NAME = cfg.compute.lambda.sshKeyName;
+  }
+  // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable && cfg.compute.lambda.regions != [ ]) {
+    KRATER_LAMBDA_REGIONS = lib.concatStringsSep "," cfg.compute.lambda.regions;
   }
   // lib.optionalAttrs (cfg.weave.cliClientId != "") {
     KRATER_WEAVE_CLI_CLIENT_ID = cfg.weave.cliClientId;
@@ -180,7 +189,7 @@ let
     } > ${envDir}/web.env
   '';
 
-  # The worker's env: app.env plus the Vast key. Nothing else ever gets the key.
+  # The worker's env: app.env plus the Vast key (and Lambda's, when on). Nothing else ever gets the keys.
   writeWorkerEnv = pkgs.writeShellScript "${prefix}-worker-env" ''
     set -euo pipefail
     umask 077
@@ -188,6 +197,9 @@ let
       cat ${envDir}/app.env
       ${lib.optionalString cfg.compute.enable ''
         echo "KRATER_VAST_API_KEY=$(tr -d '[:space:]' < ${cfg.compute.vastKeyFile})"
+      ''}
+      ${lib.optionalString (cfg.compute.enable && cfg.compute.lambda.enable) ''
+        echo "KRATER_LAMBDA_API_KEY=$(tr -d '[:space:]' < ${cfg.compute.lambda.keyFile})"
       ''}
     } > ${envDir}/worker.env
   '';
@@ -280,9 +292,9 @@ let
   # `port`, green on `blueGreen.standbyPort`), waits for its /healthz to answer 200, points nginx at it
   # (`blueGreen.upstreamFile`, then a reload, which lets requests in flight finish), and only then
   # stops the old container, giving uvicorn 30 s to finish its requests. A release that never gets
-  # healthy is removed and the old one keeps serving. Run again with the same release (a reboot,
-  # a second restart), it changes nothing. The containers are Docker's (--restart unless-stopped),
-  # not systemd units, so a restart of this unit never stops the one serving.
+  # healthy is removed and the old one keeps serving. Run again with the same release and settings (a
+  # reboot, a second restart), it changes nothing. The containers are Docker's (--restart
+  # unless-stopped), not systemd units, so a restart of this unit never stops the one serving.
   activeFile = "${stateDir}/active-slot";
   # The follow timer's health check: the serving slot's port, read at run time under blue/green.
   healthPort = if cfg.blueGreen.enable then "$port" else toString cfg.port;
@@ -306,6 +318,10 @@ let
       fi
       ${writeAppEnv}
       ${writeWebEnv}
+      # The serving container's settings: its env file and the module's env. A container started with
+      # other settings is replaced even when its image is the same, so a changed secret or option
+      # reaches the site (the restart triggers alone would find the image serving and change nothing).
+      envsum=$( { cat ${envDir}/web.env; printf '%s\n' ${lib.escapeShellArg (envArgs appEnv)}; } | sha256sum | cut -d' ' -f1)
 
       port_of() {
         if [ "$1" = blue ]; then echo ${toString (slotPort "blue")}; else echo ${toString (slotPort "green")}; fi
@@ -338,6 +354,7 @@ let
       fi
       if [ -n "$active" ] && running "$active" \
         && [ "$(docker inspect --format '{{.Config.Image}}' "${prefix}-web-$active")" = "$image" ] \
+        && [ "$(docker inspect --format '{{index .Config.Labels "krater.env"}}' "${prefix}-web-$active")" = "$envsum" ] \
         && healthy "$active"; then
         serve "$active"
         echo "$image" > ${envDir}/image
@@ -391,6 +408,7 @@ let
         --publish "127.0.0.1:$(port_of "$new"):8000" \
         --env-file ${envDir}/web.env \
         ${envArgs appEnv} \
+        --label "krater.env=$envsum" \
         --restart unless-stopped \
         --log-driver journald \
         --log-opt tag=${prefix}-web \
@@ -592,6 +610,33 @@ in
         defaultText = lib.literalExpression ''"https://''${domain}"'';
         description = "Where rented machines reach Krater (the runner downloads itself from here and reports to it).";
       };
+      lambda = {
+        enable = lib.mkEnableOption ''
+          renting on Lambda's GPU cloud too (KRATER_COMPUTE_PROVIDERS=vast,lambda; Krater's docs/compute/lambda.md).
+          Needs compute.enable and a Krater build with Lambda (patchworklabsorg/krater#119 and #120): an older build
+          ignores the provider list and, with KRATER_COMPUTE_MODE off, rents nothing
+        '';
+        keyFile = lib.mkOption {
+          type = lib.types.nullOr lib.types.path;
+          default = null;
+          description = "File holding the Lambda API key (an agenix secret, the bare key). Read into the worker's env only.";
+        };
+        sshKeyName = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          example = "krater-staging";
+          description = ''
+            Name of an SSH key in the Lambda account. Lambda launches need one; nobody logs in with it, so its
+            private half can be thrown away.
+          '';
+        };
+        regions = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          example = [ "us-east-1" ];
+          description = "Lambda regions Krater may rent in. Empty: any.";
+        };
+      };
     };
 
     extraEnv = lib.mkOption {
@@ -765,6 +810,12 @@ in
               # The Traefik fragment routes to `port`, which serves only while the blue slot does.
               assertion = cfg.blueGreen.enable -> !cfg.traefik.enable;
               message = "patchwork.services.${optName}.blueGreen needs nginx (upstreamFile), not the traefik fragment";
+            }
+            {
+              assertion =
+                cfg.compute.lambda.enable
+                -> cfg.compute.enable && cfg.compute.lambda.keyFile != null && cfg.compute.lambda.sshKeyName != "";
+              message = "patchwork.services.${optName}.compute.lambda needs compute.enable, keyFile and sshKeyName";
             }
             {
               assertion = cfg.compute.enable -> cfg.compute.labelPrefix != null;

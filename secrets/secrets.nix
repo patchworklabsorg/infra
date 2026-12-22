@@ -40,6 +40,9 @@ in
   #   POSTGRES_PASSWORD=...      (Rails DB password + postgres container init)
   #   GITHUB_CLIENT_ID=...       (production GitHub app, for linking GitHub
   #   GITHUB_CLIENT_SECRET=...    profiles, patchworklabsorg/weave#108)
+  #   DIDIT_API_KEY=...          (Didit live application: the ID check path,
+  #   DIDIT_WORKFLOW_ID=...       weave docs/KYC.md "Digital ID". Values in the
+  #   DIDIT_WEBHOOK_SECRET=...    1Password item "Weave — Didit live API key")
   "weave-env.age".publicKeys = [
     jsp
     alastor
@@ -128,6 +131,13 @@ in
     weft
   ];
 
+  # The Lambda API key Krater staging's Compute also rents with: the bare
+  # key, nothing else in the file. Only Krater's worker reads it.
+  "krater-staging-lambda-key.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Krater staging's project-secrets keys: Fernet keys, one per line, newest
   # first. Only Krater's portal reads it. Losing it loses every stored
   # project secret.
@@ -181,8 +191,6 @@ in
   #   WEAVE_ISSUER=https://weave.patchworklabs.org
   #   WEAVE_CLIENT_ID=...  WEAVE_CLIENT_SECRET=...  (the Stash app in Weave)
   #   GITHUB_TOKEN=        (optional, read-only public access)
-  # hank is not built yet: add its host key here after the install, then
-  # `agenix -r`.
   "stash-env.age".publicKeys = [
     jsp
     hank
@@ -328,5 +336,14 @@ in
     weft
     hank
     twill
+  ];
+
+  # Slack incoming-webhook URL (alone on one line) for alastor's
+  # krater-edge-ping alert (hosts/alastor/edge.nix): posts when Krater stops
+  # answering alastor and when it's back. The alert is on once this file is
+  # committed.
+  "krater-edge-alert.age".publicKeys = [
+    jsp
+    alastor
   ];
 }

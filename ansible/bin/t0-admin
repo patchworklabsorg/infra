@@ -13,7 +13,7 @@
 # enforced, the KDC refuses a TGT that is not armored by a silo device, and
 # remus is not joined: run the request on spool (see ansible/README.md).
 #
-# Environment overrides: T0_USER (adm_mayonej), T0_DC_IP (10.100.90.10),
+# Environment overrides: T0_USER (adm_mayonej), T0_DC_IP (10.90.3.10),
 # T0_DC_NAME (loom.patchwork.internal). Needs uv (it fetches pypsrp and
 # pyspnego[kerberos] into its cache) and kinit.
 set -euo pipefail
@@ -25,7 +25,7 @@ usage() {
 
 REALM=PATCHWORK.INTERNAL
 T0_USER="${T0_USER:-adm_mayonej}"
-T0_DC_IP="${T0_DC_IP:-10.100.90.10}"
+T0_DC_IP="${T0_DC_IP:-10.90.3.10}"
 T0_DC_NAME="${T0_DC_NAME:-loom.patchwork.internal}"
 
 case "${1:-}" in
@@ -61,8 +61,8 @@ cat >"$work/krb5.conf" <<EOF
   forwardable = false
 [realms]
   $REALM = {
-    kdc = 10.100.90.10
-    kdc = 10.100.90.11
+    kdc = 10.90.3.10
+    kdc = 10.90.3.11
   }
 [domain_realm]
   .patchwork.internal = $REALM

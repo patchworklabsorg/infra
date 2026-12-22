@@ -48,23 +48,23 @@ The lab hosts below are NixOS VMs on pve01, VLAN 90 (`patchwork.internal`). alas
 
 | Host | VMID | Address | Memory | Runs |
 |---|---|---|---|---|
-| `warp` | 356 | 10.100.90.56 | 6 GB | Misc: redirects and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. |
-| `skein` | 355 | 10.100.90.55 | 4 GB | `patchwork_central`, prod. Tailnet only. |
-| `seam` | 357 | 10.100.90.57 | 2 GB | `patchwork_central_restricted`, prod. Tailnet only. |
-| `hem` | 358 | 10.100.90.58 | 2 GB | Both staging clusters: central on 5432, restricted on 5433. Quilt staging uses the restricted one. Selvage staging uses both. |
-| `batting` | 360 | 10.100.90.60 | 4 GB | Quilt prod + staging. nginx on `tailscale0:80` for alastor. |
-| `weft` | 361 | 10.100.90.61 | 4 GB | Krater staging, and Krater production (off until its switch). nginx on `tailscale0:80` for alastor. |
-| `hank` | 362 | 10.100.90.62 | 6 GB | Stash prod + staging. 80 GB disk for the archived files. nginx on `tailscale0:80` for alastor. |
-| `twill` | 363 | 10.100.90.63 | 3 GB | Selvage prod + staging. nginx on `tailscale0:80` for alastor, Selvage's public paths only. |
+| `warp` | 356 | 10.90.3.56 | 6 GB | Misc: redirects and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. |
+| `skein` | 355 | 10.90.3.55 | 4 GB | `patchwork_central`, prod. Tailnet only. |
+| `seam` | 357 | 10.90.3.57 | 2 GB | `patchwork_central_restricted`, prod. Tailnet only. |
+| `hem` | 358 | 10.90.3.58 | 2 GB | Both staging clusters: central on 5432, restricted on 5433. Quilt staging uses the restricted one. Selvage staging uses both. |
+| `batting` | 360 | 10.90.3.60 | 4 GB | Quilt prod + staging. nginx on `tailscale0:80` for alastor. |
+| `weft` | 361 | 10.90.3.61 | 4 GB | Krater staging, and Krater production (off until its switch). nginx on `tailscale0:80` for alastor. |
+| `hank` | 362 | 10.90.3.62 | 6 GB | Stash prod + staging. 80 GB disk for the archived files. nginx on `tailscale0:80` for alastor. |
+| `twill` | 363 | 10.90.3.63 | 3 GB | Selvage prod + staging. nginx on `tailscale0:80` for alastor, Selvage's public paths only. |
 
 The Windows hosts are managed by Ansible (`ansible/`):
 
 | Host | VMID | Address | Runs |
 |---|---|---|---|
-| `loom` | 310 | 10.100.90.10 | DC, PDC emulator, DNS, DHCP |
-| `spindle` | 311 | 10.100.90.11 | DC, DNS |
-| `bobbin` | 312 | 10.100.90.12 | Issuing CA |
-| `shuttle` | 314 | 10.100.90.14 | NPS / RADIUS |
+| `loom` | 310 | 10.90.3.10 | DC, PDC emulator, DNS, DHCP |
+| `spindle` | 311 | 10.90.3.11 | DC, DNS |
+| `bobbin` | 312 | 10.90.3.12 | Issuing CA |
+| `shuttle` | 314 | 10.90.3.14 | NPS / RADIUS |
 
 hem, batting and weft are built (2026-10-21 and 2026-10-22). weft has 4 GB and a 40 GB disk, because Krater builds its image on the host and runs SeaweedFS.
 
@@ -290,12 +290,12 @@ To deploy a new `main` image to staging, run `sudo systemctl restart quilt-stagi
 Do the steps in this order.
 
 1. Merge patchworklabsorg/quilt#35. Wait until `image.yml` pushes `ghcr.io/patchworklabsorg/quilt:main`. An older image has no `staging` environment and does not boot.
-2. Free 2 GiB of memory on pve01. Make sure that VMID 358 and `10.100.90.58` are free.
+2. Free 2 GiB of memory on pve01. Make sure that VMID 358 and `10.90.3.58` are free.
 3. Prepare AD for hem. Run `cd ansible && ansible-playbook ad.yml -t host-groups`. Add the A record for hem in AD DNS. See "Login".
 4. Create the VM: `cd terraform/proxmox && tofu apply -target='proxmox_virtual_environment_vm.nixos["hem"]'`. Read the address with `tofu output ipv4_addresses`.
 5. Install hem: `nixos-anywhere --flake .#hem --build-on remote --target-host root@<ip>`.
 6. Join hem to the tailnet. Make sure that the tailnet policy lets batting (`tag:patchwork-quilt`) reach `hem:5433`.
-7. Get the host key: `ssh-keyscan -t ed25519 10.100.90.58`. Add it as `hem` in `secrets/secrets.nix`. Add `hem` to `restricted-staging-quilt.age` and `ad-join.age`. Remove the TODO.
+7. Get the host key: `ssh-keyscan -t ed25519 10.90.3.58`. Add it as `hem` in `secrets/secrets.nix`. Add `hem` to `restricted-staging-quilt.age` and `ad-join.age`. Remove the TODO.
 8. Create the secrets: `nix develop -c bin/new-quilt-staging-secrets`. The script writes `restricted-staging-quilt.age` and `quilt-staging-env.age` with a random password and `SECRET_KEY_BASE`. It leaves the Weave client and the Mercury tokens empty.
 9. In Weave staging (`https://weave-staging.patchworklabs.org`), register Quilt as a confidential app:
    - Redirect URI: `https://quilt-staging.patchworklabs.org/auth/callback`.
@@ -350,11 +350,11 @@ Do the steps in this order. Steps 5 to 11 are on this repo's branch, before the 
 1. Merge the tailnet policy change in `jaspermayone/infra` (`tag:patchwork-selvage`, with grants to skein:5432 and seam:5432).
 2. Merge the DNS record `selvage` (proxied to alastor) in `patchworklabsorg/dns`.
 3. In `patchworklabsorg/selvage`, merge the image workflow and make sure that `image.yml` pushed `ghcr.io/patchworklabsorg/selvage:main`. The migrations must not run `CREATE SCHEMA` or `enable_extension`.
-4. Make sure that VMID 363 and `10.100.90.63` are free, and that pve01 has 3 GiB of memory to spare (`terraform/proxmox/README.md`, "Memory warning").
+4. Make sure that VMID 363 and `10.90.3.63` are free, and that pve01 has 3 GiB of memory to spare (`terraform/proxmox/README.md`, "Memory warning").
 5. Prepare AD for twill: run `.\converge.ps1` (it creates `twill-admins`), then `cd ansible && ansible-playbook ad.yml -t host-groups`. See "Login".
 6. Create and install the VM: `bin/install-host twill`.
 7. On twill, join the tailnet with both tags: `sudo tailscale up --advertise-tags=tag:patchwork,tag:patchwork-selvage`.
-8. Get the host key: `ssh-keyscan -t ed25519 10.100.90.63`. Add it as `twill` in `secrets/secrets.nix`. Add `twill` to `selvage-env.age`, `selvage-ghcr-token.age` and `ad-join.age`. Remove the "not built yet" notes.
+8. Get the host key: `ssh-keyscan -t ed25519 10.90.3.63`. Add it as `twill` in `secrets/secrets.nix`. Add `twill` to `selvage-env.age`, `selvage-ghcr-token.age` and `ad-join.age`. Remove the "not built yet" notes.
 9. Write the secrets: `nix develop -c bin/new-selvage-secrets`. It writes `restricted-prod-selvage.age`, `selvage-env.age` and `selvage-ghcr-token.age`. It decrypts `central-prod-selvage.age` and `quilt-ghcr-token.age` with your age identity (`~/.ssh/id_ed25519`, or `AGE_IDENTITY`).
 10. Re-encrypt only `ad-join.age`, so that twill can decrypt it. Do not run `agenix -r`: it re-encrypts every file, and the hash-based restart triggers then restart Stash and Krater with no change.
 

@@ -10,7 +10,7 @@
 # it. The output directory is git-ignored. Do not commit the ISO.
 #
 # Override a default with an environment variable, for example:
-#   GATEWAY=10.100.90.254 ./build-unattend.sh
+#   GATEWAY=10.90.3.254 ./build-unattend.sh
 set -euo pipefail
 umask 077
 
@@ -20,11 +20,11 @@ COMPUTER_NAME="${COMPUTER_NAME:-SPOOL}"
 TIME_ZONE="${TIME_ZONE:-Eastern Standard Time}"
 IMAGE_NAME="${IMAGE_NAME:-Windows Server 2025 SERVERDATACENTER}"
 NIC_NAME="${NIC_NAME:-Ethernet}"
-IP_ADDRESS="${IP_ADDRESS:-10.100.90.59}"
+IP_ADDRESS="${IP_ADDRESS:-10.90.3.59}"
 PREFIX_LENGTH="${PREFIX_LENGTH:-24}"
-GATEWAY="${GATEWAY:-10.100.90.1}"
-DNS1="${DNS1:-10.100.90.10}"
-DNS2="${DNS2:-10.100.90.11}"
+GATEWAY="${GATEWAY:-10.90.3.1}"
+DNS1="${DNS1:-10.90.3.10}"
+DNS2="${DNS2:-10.90.3.11}"
 DNS_DOMAIN="${DNS_DOMAIN:-patchwork.internal}"
 RDP_ALLOWED="${RDP_ALLOWED:-10.100.79.0/24}"
 OUT_DIR="${OUT_DIR:-$here/out}"

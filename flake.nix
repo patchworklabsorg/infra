@@ -126,6 +126,10 @@
                   inherit pkgs;
                   hosts = builtins.attrNames self.nixosConfigurations;
                 };
+                local-ad-names = import ./tests/local-ad-names.nix {
+                  inherit pkgs;
+                  hosts = self.nixosConfigurations;
+                };
                 # Format check for every Terraform root. OpenTofu replaces
                 # Terraform because Terraform is unfree. The format is the same.
                 terraform-fmt =
@@ -160,6 +164,10 @@
               }
               // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
                 central-db = import ./tests/central-db.nix { inherit pkgs; };
+                ad-join = import ./tests/ad-join.nix {
+                  inherit pkgs;
+                  hosts = self.nixosConfigurations;
+                };
                 banner = import ./tests/banner.nix {
                   inherit pkgs;
                   inherit (nixpkgs.lib) nixosSystem;

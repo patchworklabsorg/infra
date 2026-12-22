@@ -14,6 +14,21 @@
     arguments: 'ENABLE=FirewallException LISTEN_PORT=9182'
     state: present
 
+# The MSI's FirewallException does not open the port (seen on the
+# singlefeather DCs in jaspermayone/infra, 2026-12-12). Allow the scrape
+# explicitly, from the Prometheus host only.
+- name: Allow the windows_exporter scrape from Prometheus
+  community.windows.win_firewall_rule:
+    name: windows_exporter scrape (Prometheus)
+    direction: in
+    action: allow
+    protocol: tcp
+    localport: "9182"
+    remoteip: "{{ windows_exporter_allow_from | join(',') }}"
+    profiles: [domain, private, public]
+    state: present
+    enabled: true
+
 - name: Write windows_exporter config (single source of truth for collectors)
   ansible.windows.win_copy:
     content: |

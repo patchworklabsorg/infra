@@ -1,5 +1,5 @@
 # seam — patchwork_central_restricted, production (pve01 VMID 357,
-# 10.100.90.57, 2 GB; VMID and address to be confirmed free before create)
+# 10.90.3.57, 2 GB; VMID and address to be confirmed free before create)
 #
 # A cluster on its own VM, so it has its own superuser, backups and pg_hba.
 # Tailnet only: the port is closed on the LAN, so a lab VM without a tailnet
@@ -22,7 +22,7 @@ in
   ];
 
   networking.hostName = "seam";
-  patchwork.lanAddress = "10.100.90.57";
+  patchwork.lanAddress = "10.90.3.57";
   patchwork.banner.role = "restricted central db";
 
   patchwork.centralDb = {

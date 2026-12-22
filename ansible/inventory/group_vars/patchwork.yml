@@ -16,14 +16,14 @@ domain_netbios: "PATCHWORK"
 # runs its directory changes once, on ad_dcs[0], and AD replicates them.
 #
 # Confirmed by SRV lookup against the DCs:
-#   dig @10.100.90.10 _ldap._tcp.dc._msdcs.patchwork.internal SRV
+#   dig @10.90.3.10 _ldap._tcp.dc._msdcs.patchwork.internal SRV
 #     -> loom.patchwork.internal, spindle.patchwork.internal
-#   dig @10.100.90.10 _ldap._tcp.pdc._msdcs.patchwork.internal SRV
+#   dig @10.90.3.10 _ldap._tcp.pdc._msdcs.patchwork.internal SRV
 #     -> loom (PDC emulator)
 # AD site: PW-HQ. It is never pinned on a client; the DC gives site affinity.
 ad_dcs:
-  - { name: loom.patchwork.internal,    ip: 10.100.90.10 }   # PDC emulator
-  - { name: spindle.patchwork.internal, ip: 10.100.90.11 }
+  - { name: loom.patchwork.internal,    ip: 10.90.3.10 }     # PDC emulator
+  - { name: spindle.patchwork.internal, ip: 10.90.3.11 }
 
 # --- Linux join ---------------------------------------------------------------
 # The account that joins Linux hosts (modules/ad-join on the NixOS hosts).
@@ -67,16 +67,18 @@ ad_svc_ansible_account: "{{ domain_netbios }}\\svc-ansible"
 ad_svc_ansible_password: "{{ vault_ad_svc_ansible_password }}"
 
 # --- DHCP scopes (ad.yml -t dhcp) ---------------------------------------------
-# From Get-DhcpServerv4Scope on loom: three scopes, each with the pool
+# Three scopes on loom with failover to spindle, each with the pool
 # .50-.240. The static infrastructure addresses sit inside the VLAN 90 pool,
-# so the .1-.99 exclusion protects them.
+# so the .1-.99 exclusion protects them. Made 2026-12-17 for the renumber
+# (jaspermayone/infra docs/renumber-core.md). The old 10.100.9x.0 scopes have
+# no leases and go when the bridge comes off.
 dhcp_scopes:
-  - scope_id: 10.100.90.0
+  - scope_id: 10.90.3.0
     exclusions:
-      - { start: 10.100.90.1, end: 10.100.90.99 }
-  - scope_id: 10.100.91.0
+      - { start: 10.90.3.1, end: 10.90.3.99 }
+  - scope_id: 10.91.3.0
     exclusions: []
-  - scope_id: 10.100.92.0
+  - scope_id: 10.92.3.0
     exclusions: []
 
 # --- User mail (ad.yml -t user-mail) ------------------------------------------

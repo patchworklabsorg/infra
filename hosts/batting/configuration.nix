@@ -1,4 +1,4 @@
-# batting — Quilt host (pve01 VMID 360, 10.100.90.60, 4 GB)
+# batting — Quilt host (pve01 VMID 360, 10.90.3.60, 4 GB)
 #
 # One app per VM. Sudo and the docker group are root here, so only the
 # break-glass admins (modules/common) and lnx-batting-admins get them. Only this
@@ -18,7 +18,7 @@
   ];
 
   networking.hostName = "batting";
-  patchwork.lanAddress = "10.100.90.60";
+  patchwork.lanAddress = "10.90.3.60";
   patchwork.banner.role = "quilt host";
 
   virtualisation.docker.enable = true;

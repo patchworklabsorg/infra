@@ -59,6 +59,7 @@ let
   edgeOff = mkEdge { patchwork.edge.kraterProduction = false; };
   edgeOffToml = edgeOff.environment.etc."traefik/conf.d/patchwork.toml".source;
   edgeProd = mkEdge { patchwork.edge.kraterProduction = true; };
+  edgeAlert = mkEdge { patchwork.edge.kraterEdgeAlertWebhookFile = "/run/agenix/krater-edge-alert"; };
   edgeProdToml = edgeProd.environment.etc."traefik/conf.d/patchwork.toml".source;
   units = on.systemd.units;
   pvc = prod.systemd.services;
@@ -139,6 +140,10 @@ let
     "staging shows the staging marker" = on.patchwork.services.krater.extraEnv.KRATER_STAGING == "true";
     "production has no staging marker" =
       !(prod.patchwork.services.krater-production.extraEnv ? KRATER_STAGING);
+    "staging expects alastor's edge ping" =
+      on.patchwork.services.krater.extraEnv.KRATER_EDGE_PING_EXPECTED == "true";
+    "production expects alastor's edge ping" =
+      prod.patchwork.services.krater-production.extraEnv.KRATER_EDGE_PING_EXPECTED == "true";
     "staging label prefix" = on.patchwork.services.krater.compute.labelPrefix == "krater-staging-";
     # Each deployment rents with its own Vast key, never the other's.
     "staging compute uses its own key" =
@@ -158,6 +163,30 @@ let
     "production vhost follows the switch file" = (vhosts ? krater-prod) == switchFile;
     "production secret follows the switch file" = (on.age.secrets ? krater-env) == switchFile;
     "edge default follows the switch file" = edge.patchwork.edge.kraterProduction == switchFile;
+    # Both Krater deployments count a missing ping as their network being
+    # down, so alastor must send it.
+    "edge pings while krater expects it" =
+      edge.patchwork.edge.kraterEdgePing
+      || !(
+        on.patchwork.services.krater.extraEnv.KRATER_EDGE_PING_EXPECTED or "false" == "true"
+        || prod.patchwork.services.krater-production.extraEnv.KRATER_EDGE_PING_EXPECTED or "false" == "true"
+      );
+    # Krater holds actions on silent runners when this ping stops arriving.
+    "edge pings krater every minute" =
+      edgeOff.systemd.timers.krater-edge-ping.timerConfig.OnCalendar == "minutely"
+      && lib.hasInfix "krater-staging.patchworklabs.org/healthz/edge" edgeOff.systemd.services.krater-edge-ping.script
+      && !(lib.hasInfix "//krater.patchworklabs.org" edgeOff.systemd.services.krater-edge-ping.script);
+    # Krater can't say it's down: alastor's ping does, once its webhook is set.
+    "edge alert off without its webhook" =
+      edgeOff.patchwork.edge.kraterEdgeAlertWebhookFile == null
+      && !(edgeOff.systemd.services.krater-edge-ping.serviceConfig ? LoadCredential);
+    "edge alert reads its webhook" =
+      edgeAlert.systemd.services.krater-edge-ping.serviceConfig.LoadCredential
+      == [ "webhook:/run/agenix/krater-edge-alert" ]
+      && edgeAlert.systemd.services.krater-edge-ping.serviceConfig.StateDirectory == "krater-edge-ping"
+      && lib.hasInfix "rotating_light" edgeAlert.systemd.services.krater-edge-ping.script;
+    "edge pings production while its routes are on" =
+      lib.hasInfix "https://krater.patchworklabs.org/healthz/edge" edgeProd.systemd.services.krater-edge-ping.script;
     "switch off: krater only on hem" =
       !(schemaOff.central.apps ? krater)
       && schemaOff.central.stagingOnlyApps ? krater
@@ -274,6 +303,10 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
   grep -F -- '--time 120 krater-worker' ${pkgs.writeText "worker-stop" svc.krater-worker.serviceConfig.ExecStop}
+  # The worker reads KRATER_EDGE_PING_EXPECTED. Both workers get it.
+  # lib.escapeShellArg quotes the pair, because of the "=".
+  grep -F -- "--env 'KRATER_EDGE_PING_EXPECTED=true'" ${svc.krater-worker.serviceConfig.ExecStart}
+  grep -F -- "--env 'KRATER_EDGE_PING_EXPECTED=true'" ${pvc.krater-prod-worker.serviceConfig.ExecStart}
   # Production keeps its one container and its prepare script.
   for f in ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList pvc.krater-prod-web.serviceConfig.ExecStartPre))}; do
     if grep -qF 'alembic upgrade head' "$f"; then

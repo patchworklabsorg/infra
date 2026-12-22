@@ -5,6 +5,9 @@ collections:
   # win_powershell, win_get_url, win_package, win_copy, win_service.
   - name: ansible.windows
     version: ">=3.5.0"
+  # roles/windows_base: win_firewall_rule for the windows_exporter scrape.
+  - name: community.windows
+    version: ">=3.1.0"
   # ad.yml -t ldap-binds and sync-join-password.yml (microsoft.ad.user).
   - name: microsoft.ad
     version: ">=1.10.0"

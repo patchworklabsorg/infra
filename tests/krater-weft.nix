@@ -99,13 +99,16 @@ let
       # A release that fails leaves the old one serving; the worker comes back without it.
       && !(lib.elem "krater-web.service" svc.krater-worker.requires)
       && lib.elem "krater-web.service" svc.krater-worker.wants
+      # With partOf, a deploy would stop the worker before the new release even starts.
+      && svc.krater-worker.partOf == [ ]
       && svc.krater-worker.serviceConfig.TimeoutStopSec == 150;
     # Production stays as it was until it is turned on there.
     "production is not blue/green yet" =
       !prod.patchwork.services.krater-production.blueGreen.enable
       && !(lib.hasInfix "krater-prod-web {" prod.services.nginx.appendHttpConfig)
       && pvc.krater-prod-web.serviceConfig.Type == "simple"
-      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires;
+      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires
+      && pvc.krater-prod-worker.partOf == [ "krater-prod-web.service" ];
     "storage vhost" =
       vhosts.krater-storage.serverName == "krater-staging-storage.patchworklabs.org"
       && vhosts.krater-storage.locations."/".proxyPass == "http://127.0.0.1:3011";
@@ -302,6 +305,10 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'http://127.0.0.1:$(port_of "$1")/healthz' "$converge"
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
+  # The worker moves to a release only once that release is healthy, and before nginx sends it anyone.
+  grep -F 'systemctl --no-block try-restart krater-worker.service' "$converge"
+  order=$(grep -nE '^ *(if \[ -z "\$ok" \]; then|move_worker|serve "\$new")$' "$converge" | tail -3 | sed 's/^[0-9]*: *//')
+  test "$order" = "$(printf '%s\n' 'if [ -z "$ok" ]; then' move_worker 'serve "$new"')"
   grep -F -- '--time 120 krater-worker' ${pkgs.writeText "worker-stop" svc.krater-worker.serviceConfig.ExecStop}
   # The worker reads KRATER_EDGE_PING_EXPECTED. Both workers get it.
   # lib.escapeShellArg quotes the pair, because of the "=".

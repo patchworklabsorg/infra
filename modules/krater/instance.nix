@@ -506,7 +506,7 @@ in
       description = ''
         Where Krater's CI pushes the image of each commit on main, as <registry>:<full sha>. ${prefix}-build
         pulls it from here, and builds from `repo` only when the pull fails (an older commit, the registry
-        down). The image must carry the label org.patchworklabs.krater.rev=<sha>. Pulled without
+        down). `follow.requireChecks` waits for this image, so a commit without one needs a deploy by hand. The image must carry the label org.patchworklabs.krater.rev=<sha>. Pulled without
         credentials, so the package must be public. null always builds from source.
       '';
     };
@@ -1236,11 +1236,15 @@ in
                         if cfg.registry == null then
                           ''"success"''
                         else
-                          ''if any(.check_runs[]; .name == "image" and .conclusion == "success") then "success" else "pending" end''
+                          ''if any(.check_runs[]; .name == "image" and .conclusion == "success") then "success" else "no image" end''
                       }
                     else "failure" end')
               if [ "$checks" = pending ]; then
                 echo "$remote: checks are not done yet"
+                exit 0
+              fi
+              if [ "$checks" = "no image" ]; then
+                echo "$remote: checks passed, but CI has not built its image yet. CI builds one only for the tip of a push to main. To deploy a commit without one, write it to ${revFile}, start ${prefix}-build and restart ${prefix}-web"
                 exit 0
               fi
               # Not recorded in ${followFailedFile}: a check that is run again and passes

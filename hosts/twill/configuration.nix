@@ -97,6 +97,10 @@
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
         proxy_set_header X-Forwarded-Host $host;
+        # The admin searches put moderation data in the query string, so the
+        # access log keeps the path only: no query string and no referrer.
+        log_format no_query '$remote_addr [$time_iso8601] "$request_method $uri $server_protocol" $status $body_bytes_sent';
+        access_log /var/log/nginx/access.log no_query;
       '';
       virtualHosts.selvage = {
         serverName = "selvage.patchworklabs.org";

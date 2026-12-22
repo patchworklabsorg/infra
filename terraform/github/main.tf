@@ -16,9 +16,9 @@ resource "github_repository" "repo" {
   allow_merge_commit     = try(each.value.merge_commit, false)
   allow_squash_merge     = true
   allow_rebase_merge     = try(each.value.rebase_merge, false)
-  allow_auto_merge       = false
+  allow_auto_merge       = contains(keys(local.merge_queues), each.key) # gh pr merge needs it to join a queue
   allow_update_branch    = try(each.value.update_branch, false)
-  delete_branch_on_merge = false
+  delete_branch_on_merge = try(each.value.delete_branch, false)
 
   squash_merge_commit_title   = "COMMIT_OR_PR_TITLE"
   squash_merge_commit_message = "COMMIT_MESSAGES"
@@ -132,6 +132,59 @@ resource "github_repository_ruleset" "main" {
           reviewer {
             id   = tonumber(local.all_teams[required_reviewers.value].id)
             type = "Team"
+          }
+        }
+      }
+    }
+  }
+}
+
+# The merge queue, and the checks it waits for. Apart from the "main" ruleset,
+# because most repos have a queue and only some need a review.
+resource "github_repository_ruleset" "queue" {
+  for_each = local.merge_queues
+
+  name        = "main: up to date"
+  repository  = github_repository.repo[each.key].name
+  target      = "branch"
+  enforcement = "active"
+
+  bypass_actors {
+    actor_type  = "OrganizationAdmin"
+    actor_id    = null
+    bypass_mode = "always"
+  }
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  rules {
+    merge_queue {
+      merge_method                      = each.value.merge_method
+      grouping_strategy                 = "ALLGREEN"
+      check_response_timeout_minutes    = each.value.timeout
+      max_entries_to_build              = 5
+      min_entries_to_merge              = 1
+      max_entries_to_merge              = 5
+      min_entries_to_merge_wait_minutes = 1
+    }
+
+    dynamic "required_status_checks" {
+      for_each = length(each.value.checks) == 0 ? [] : [each.value.checks]
+      content {
+        # The queue tests on top of main, so a branch need not be up to date.
+        strict_required_status_checks_policy = false
+        do_not_enforce_on_create             = true
+
+        dynamic "required_check" {
+          for_each = required_status_checks.value
+          content {
+            context        = required_check.value
+            integration_id = 15368 # GitHub Actions
           }
         }
       }

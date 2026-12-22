@@ -3,10 +3,12 @@ locals {
   # Keys are GitHub repository names.
   repos = {
     "krater" = {
-      description = "The management utility for Project Ganymede"
-      visibility  = "public"
-      wiki        = false
-      projects    = true
+      description   = "The management utility for Project Ganymede"
+      visibility    = "public"
+      wiki          = false
+      projects      = true
+      delete_branch = true
+      checks        = ["test", "runner"]
     }
     "quilt" = {
       description = "Central funding and records system for Patchwork Labs patches"
@@ -22,12 +24,17 @@ locals {
       projects      = false
       update_branch = true
       signoff       = true
+      checks        = ["migration_versions", "scan_ruby", "lint", "zeitwerk_check", "annotate_check"]
+      queue_timeout = 15
     }
     "infra" = {
       description = "patchwork declarative infra"
       visibility  = "public"
       wiki        = false
       projects    = false
+      checks      = ["check"]
+      # A cold build of every host takes much longer than the usual 7 minutes.
+      queue_timeout = 60
     }
     "infra-vault" = {
       description = "Ansible vault for patchworklabsorg/infra (private)"
@@ -68,6 +75,7 @@ locals {
       visibility  = "public"
       wiki        = false
       projects    = false
+      checks      = ["yaml syntax", "dns records", "tools tests"]
     }
     "weave-kyc-proposal" = {
       description  = "VERY PRIVATE/INTERNAL - Jasper's proposal for weave kyc (not called kyc)"
@@ -98,7 +106,22 @@ locals {
       visibility  = "public"
       wiki        = false
       projects    = false
+      checks      = ["scan_ruby", "lint", "herb", "test", "build"]
     }
+  }
+
+  # Every repo has a merge queue unless it sets `merge_queue = false`. GitHub
+  # has no queue for a private repo below Enterprise Cloud, and no org ruleset
+  # can require one, so this is where the default lives.
+  # checks = CI jobs that must pass. Each one must run on `merge_group`, or the
+  # queue stops. queue_timeout = minutes the queue waits for them.
+  merge_queues = {
+    for k, v in local.repos : k => {
+      checks       = try(v.checks, [])
+      timeout      = try(v.queue_timeout, 30)
+      merge_method = try(v.squash_merge, true) ? "SQUASH" : "MERGE"
+    }
+    if v.visibility == "public" && !try(v.archived, false) && try(v.default_branch, "main") != null && try(v.merge_queue, true)
   }
 
   # Org owners. Everyone else is a member.

@@ -52,6 +52,12 @@ import {
   id       = "${each.key}:${each.value.ruleset_id}"
 }
 
+# The other queue rulesets are new. Weave's was made by hand on 2026-12-22.
+import {
+  to = github_repository_ruleset.queue["weave"]
+  id = "weave:30187885"
+}
+
 # The ID is the numeric ID of the organization.
 import {
   to = github_organization_settings.this

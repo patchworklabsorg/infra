@@ -9,6 +9,7 @@ This root manages the GitHub org `patchworklabsorg` with the `integrations/githu
 - Org members and their roles.
 - Org settings in `settings.tf`, with the live values. The org does not require two-factor authentication. Members can create repositories.
 - Rulesets on the default branch of `weave`, `infra`, `dns` and `core`.
+- A merge queue on the default branch of every public repository.
 
 It does not manage repo contents, secrets, Actions variables, webhooks or two-factor authentication.
 
@@ -54,9 +55,22 @@ Two things are not in the provider schema, so this root cannot manage them: the 
 1. Add an entry to `local.repos` in `locals.tf`.
 2. Run `tofu plan`. The plan creates the repository.
 3. To give a team access, add the repository to `local.team_repos`.
-4. To protect the default branch, add an entry to `local.rulesets`.
+4. To require a review on the default branch, add an entry to `local.rulesets`.
+5. A public repository gets a merge queue. See the next section.
 
 While `imports.tf` exists, its import blocks cover every entry in `local.repos`. A repository that GitHub does not know yet must set `exists = false`, or the plan fails on the import. Remove `exists` after `imports.tf` is deleted.
+
+## Merge queue
+
+Every public repository that is not archived gets a merge queue on its default branch. To leave one out, set `merge_queue = false` in its `local.repos` entry. Private repositories have no queue, because GitHub gives them one only on Enterprise Cloud.
+
+The queue tests only the checks in `checks`. With no `checks`, it merges without a test. To add a check:
+
+1. Add `merge_group:` to the `on:` block of the workflow, and merge that first. A required check that does not run on `merge_group` stops the queue.
+2. Add the job name to `checks` in `local.repos`. Do not add a job that has a `paths:` filter: it never reports on other pull requests, and they wait forever.
+3. Set `queue_timeout` if the checks can take more than 30 minutes.
+
+The queue blocks direct pushes to the default branch. Org owners can bypass it. In a new, empty repository, an owner makes the first push.
 
 ## Add a team member
 

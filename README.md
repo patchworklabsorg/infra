@@ -443,3 +443,13 @@ git submodule update --init ansible/vault    # the Ansible vault (private repo)
 cd ansible && ansible-playbook windows.yml   # Windows baseline
 cd ansible && ansible-playbook ad.yml -t audit   # AD report, changes nothing
 ```
+
+## Agent sessions
+
+[Entire](https://entire.com) records Claude Code and Codex sessions in this repo when its CLI is installed, and uploads them on `git push`. From a clone of this repo they go to a private repo.
+
+**If you work from a fork, they go to your fork, and a public fork makes your transcripts public.** To stop the upload, run this once in the clone before you push. It covers every worktree:
+
+```sh
+entire configure --checkpoint-push-policy manual
+```

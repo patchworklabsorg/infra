@@ -26,11 +26,16 @@
 # Env file (weave-env.age) must contain:
 #   RAILS_MASTER_KEY=...   # decrypts config/credentials (Resend + Slack + more)
 #   POSTGRES_PASSWORD=...  # with dbRoles: the password of weave_app, the app's role
+# and may contain:
+#   BLAZER_DB_PASSWORD=... # with dbRoles: the password of weave_read, the
+#                          # read-only role Blazer signs in with. Must differ
+#                          # from POSTGRES_PASSWORD. Set it only when dbRoles is on.
 #
 # Database roles (`dbRoles`, per instance; db-roles.sql, db-roles-database.sql):
 # the app signs in as weave_app, which is not a superuser. The console audit
 # tables belong to weave_audit, so a Rails console or SQL console cannot delete
-# or rewrite its own records. Without `dbRoles.enable`, the instance signs in
+# or rewrite its own records. Blazer signs in as weave_read, which can only
+# read, when BLAZER_DB_PASSWORD is set. Without `dbRoles.enable`, the instance signs in
 # as the superuser `weave`, as before.
 #
 #   Rollout, one instance at a time (staging first):

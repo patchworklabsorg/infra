@@ -194,7 +194,7 @@
                   inherit pkgs;
                   inherit (nixpkgs.lib) nixosSystem;
                   weft = self.nixosConfigurations.weft;
-                  inherit (self.nixosConfigurations) skein hem;
+                  inherit (self.nixosConfigurations) skein hem hank;
                   edgeModule = self.nixosModules.edge-alastor;
                 };
               }

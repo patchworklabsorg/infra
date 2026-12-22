@@ -52,6 +52,8 @@
 #   compute.vastKeyFile      the Vast.ai API key, worker only (KRATER_VAST_API_KEY)
 #   projectSecretsKeyFile    Fernet keys for project secrets, one per line, newest first; portal only
 #                            (KRATER_PROJECT_SECRETS_KEY). Losing it loses every stored project secret.
+# `webEnvironmentFiles` adds more env files, to the portal only: a secret shared with another app, such as
+# KRATER_STASH_EVENTS_SECRET (hosts/weft/krater.nix).
 # The image runs as a non-root user, so a root-only agenix file can't be mounted in; the env files are root-only
 # (0600 in /run/krater, 0700), like the rest.
 #

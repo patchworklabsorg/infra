@@ -29,6 +29,7 @@ Declarative infrastructure for Patchwork Labs: every Patchwork host, the NixOS m
 | `hosts/twill/selvage.nix` | Selvage production and staging on twill: instance settings and secrets. |
 | `bin/new-selvage-secrets` | Writes Selvage's restricted database password and env file. Reads the existing central password with your age identity. Prints no value. |
 | `bin/new-selvage-staging-secrets` | The same for Selvage staging: the restricted staging password (hem:5433) and the staging env file. Reads the existing central staging password with your age identity. Prints no value. |
+| `bin/new-stash-krater-events-secret` | Writes the secret that signs Stash's events to Krater, for staging or production. Prints no value. |
 | `bin/set-env-secret` | Sets keys in an agenix env file, for example a Weave client id and secret. Asks for each value with the echo off. Prints no value. |
 | `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. Production is off until `hosts/weft/krater-production.nix` turns it on. |
 | `tests/` | NixOS VM tests. |
@@ -214,6 +215,31 @@ Staging deploys itself. The `Deploy` workflow in `patchworklabsorg/krater` runs 
 Krater staging's database is its schema `krater` in `patchwork_central` on hem (port 5432), like the other central apps. The module runs no Postgres of its own. weft reaches hem over the tailnet (`tag:patchwork-krater` to hem:5432). Sign-in is Weave staging.
 
 Before Krater staging runs: `bin/new-krater-secrets staging` (writes `krater-staging-env.age` and `central-staging-krater.age`), hem deployed with Krater's role password, Krater's app in Weave staging (client id in `hosts/weft/krater.nix`, client secret and Slack values in `krater-staging-env.age`), and DNS for its two hostnames (`krater-staging`, `krater-staging-storage`, proxied to alastor). Krater's compute stays off, so no Vast key is needed. Krater's `docs/dev/production.md` has the full checklist.
+
+## Stash events to Krater
+
+Stash (hank) sends signed events to Krater (weft) when an archive or a follow changes. The contract is `docs/api.md` in `patchworklabsorg/stash`, "Events". Staging is on. Production is off.
+
+The events go to the public name of Krater (`POST /stash/events`), through alastor. The signature is the only access check on that path.
+
+| Item | Staging |
+|---|---|
+| Secret | `secrets/stash-krater-events-staging.age` (recipients: jsp, hank, weft). One value under two names: `EVENTS_KRATER_SECRET` for Stash and `KRATER_STASH_EVENTS_SECRET` for Krater |
+| Stash, web and worker | `staging.extraEnvironmentFiles` and the `EVENTS_*` lines of `staging.extraEnv` in `hosts/hank/stash.nix` |
+| Krater, portal only | `webEnvironmentFiles` in `hosts/weft/krater.nix` |
+
+Without the secret, Krater answers 404. Stash tries an event again for about 23 hours, then it gives up. Turn on the Krater side less than a day after the Stash side. The state of the events is on `/admin/events` in Stash.
+
+To turn production on, after staging works:
+
+1. Release the Krater version that has `POST /stash/events` to production.
+2. Write the secret: `nix develop -c bin/new-stash-krater-events-secret production`. It writes `secrets/stash-krater-events.age`. The recipients are in `secrets.nix` already.
+3. In `hosts/weft/krater.nix`, do the same for `krater-production` as for staging: the `age.secrets` entry, `webEnvironmentFiles`, and the hash of the file in `krater-prod-web.restartTriggers`.
+4. In `hosts/hank/stash.nix`, do the same for production: the `age.secrets` entry, `extraEnvironmentFiles`, the hash of the file in the restart triggers of `stash-web` and `stash-worker`, and the three `EVENTS_*` lines in `extraEnv`. Use `productionWeaveClientId` and `https://krater.patchworklabs.org/stash/events`.
+5. In `tests/krater-weft.nix`, replace the check "no production events yet" and the `absent krater` lines with the production checks.
+6. Merge. hank restarts Stash production, and weft restarts Krater production. The Stash restart also pulls the newest `stash:main` image, runs its migrations and stops the captures that run. Krater production is down for a short time, unless blue/green is on for it.
+
+To rotate a secret, delete its `.age` file, run the script again, and merge. hank and weft switch at different times. Krater refuses the events between the two, and Stash tries them again.
 
 ## Quilt on batting
 

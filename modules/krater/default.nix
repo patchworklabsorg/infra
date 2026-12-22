@@ -30,7 +30,7 @@
 #   sudo systemctl restart krater-web     # migrates, then starts; krater-worker follows (partOf)
 # krater-web requires krater-build, so a restart alone also builds, but with the site down meanwhile.
 #
-# Blue/green (`blueGreen.enable`, on for staging): krater-web is then a oneshot that starts each release in
+# Blue/green (`blueGreen.enable`, on for staging and production): krater-web is then a oneshot that starts each release in
 # the idle slot (containers krater-web-blue on `port`, krater-web-green on `blueGreen.standbyPort`), waits for
 # its /healthz, points nginx at it (`blueGreen.upstreamFile`) and only then stops the old one, so a deploy has
 # no gap and a release that fails to start never serves. krater-worker keeps running on the old release until

@@ -31,7 +31,7 @@ import {
 import {
   for_each = local.org_members
   to       = github_membership.member[each.key]
-  id       = each.key
+  id       = "patchworklabsorg:${each.key}"
 }
 
 import {

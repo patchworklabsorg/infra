@@ -94,13 +94,6 @@ locals {
       merge_commit   = true
       rebase_merge   = true
     }
-    "slack" = {
-      description    = "slack.patchworklabs.org (new domain soon?)"
-      visibility     = "private"
-      default_branch = null
-      wiki           = false
-      projects       = false
-    }
     "stash" = {
       description = "The Patchwork Labs archive: web pages, repositories, documents and media, kept as submitted"
       visibility  = "public"

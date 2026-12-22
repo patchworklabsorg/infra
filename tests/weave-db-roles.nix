@@ -25,7 +25,15 @@ pkgs.runCommand "weave-db-roles"
     pg_ctl -o "-c listen_addresses= -k $PGHOST" -l $TMPDIR/pg.log -w start >/dev/null
     trap 'pg_ctl -m fast -w stop >/dev/null' EXIT
 
-    as() { local role=$1 db=$2; shift 2; psql -X -q -At -v ON_ERROR_STOP=1 -U "$role" -d "$db" -c "$*"; }
+    # The role weave_read_rw is weave_read with its read-only setting off.
+    as() {
+      local role=$1 db=$2; shift 2
+      if [ "$role" = weave_read_rw ]; then
+        role=weave_read
+        local -x PGOPTIONS="-c default_transaction_read_only=off"
+      fi
+      psql -X -q -At -v ON_ERROR_STOP=1 -U "$role" -d "$db" -c "$*"
+    }
     ok() { as "$@" >/dev/null || { echo "FAILED, should work: $*" >&2; exit 1; }; }
     no() {
       if as "$@" >/dev/null 2>&1; then
@@ -105,13 +113,22 @@ pkgs.runCommand "weave-db-roles"
     is t weave postgres "SELECT rolpassword IS NOT NULL FROM pg_authid WHERE rolname = 'weave_read'"
     is 2 weave_read $P "SELECT count(*) FROM users"
     ok weave_read $P "SELECT count(*) FROM console1984_commands"
-    # It changes nothing, also with the read-only setting off.
+    # It changes no table, also with the read-only setting off. The setting
+    # goes in at sign-in, so the grants alone must refuse these.
+    is off weave_read_rw $P "SHOW default_transaction_read_only"
     for sql in "UPDATE users SET role = 3" "INSERT INTO things (name) VALUES ('x')" "DELETE FROM things" \
                "TRUNCATE things" "DROP TABLE things" "CREATE TABLE by_read (id int)" "CREATE TEMP TABLE by_read (id int)" \
                "CREATE SCHEMA by_read" "SELECT nextval('things_id_seq')" "SET ROLE weave_app" \
                "ALTER ROLE weave_read SUPERUSER"; do
       no weave_read $P "$sql"
-      no weave_read $P "SET default_transaction_read_only = off; $sql"
+      if refusal=$(as weave_read_rw $P "$sql" 2>&1); then
+        echo "WORKED, should fail: weave_read with writes on: $sql" >&2
+        exit 1
+      fi
+      case $refusal in
+        *"permission denied"*|*"must be owner"*) ;;
+        *) echo "failed for another reason: $sql: $refusal" >&2; exit 1 ;;
+      esac
     done
     is 0 weave $P "SELECT max(role) FROM users"
     # It reads nothing in the queue database.

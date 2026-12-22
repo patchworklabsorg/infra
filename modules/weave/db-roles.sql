@@ -19,7 +19,9 @@
 --                so a console cannot delete or rewrite its own records. See
 --                docs/CONSOLE_ACCESS.md in the Weave repo.
 --   weave_read   the role Blazer signs in with. It may read the primary
---                database and change nothing. It signs in with
+--                database and change no table. Like any role, it can change
+--                its own password and settings; the next weave-web start sets
+--                them again. It signs in with
 --                BLAZER_DB_PASSWORD from the env file. Without that key it
 --                cannot sign in, and Weave's Blazer uses weave_app.
 --
@@ -53,7 +55,7 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'weave_read') AS create_
 ALTER ROLE weave_read WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 ALTER ROLE weave_read RESET ALL;
 -- The grants are the limit. This setting is a second layer: a session can turn
--- it off, but without it a reader could still make large objects.
+-- it off and could then still make large objects.
 ALTER ROLE weave_read SET default_transaction_read_only = on;
 \set read_password `printf '%s' "$BLAZER_DB_PASSWORD"`
 SELECT :'read_password' <> '' AS has_read_password \gset

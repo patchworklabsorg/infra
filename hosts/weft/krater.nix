@@ -361,6 +361,9 @@ in
       KRATER_EDGE_PING_EXPECTED = "true";
       # Private channel for the worker's admin alerts.
       KRATER_SLACK_ALERTS_CHANNEL_ID = "C0CF352PB17";
+      # Accounts Krater adds to every project and reviewer channel: the
+      # Selvage bot and the Selvage Admin account. User ids aren't secret.
+      KRATER_SLACK_EXTRA_MEMBER_IDS = "U0CHBSK8NG2,U0CUN5PC1T5";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL in krater-env.age names skein

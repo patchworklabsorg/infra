@@ -31,7 +31,7 @@ import {
 import {
   for_each = local.org_members
   to       = github_membership.member[each.key]
-  id       = each.key
+  id       = "patchworklabsorg:${each.key}"
 }
 
 import {
@@ -50,6 +50,13 @@ import {
   for_each = local.rulesets
   to       = github_repository_ruleset.main[each.key]
   id       = "${each.key}:${each.value.ruleset_id}"
+}
+
+# The other queue rulesets are new. Weave's was made by hand on 2026-12-22.
+import {
+  for_each = { for k, id in { "weave" = "30187885" } : k => id if contains(keys(local.merge_queues), k) }
+  to       = github_repository_ruleset.queue[each.key]
+  id       = "${each.key}:${each.value}"
 }
 
 # The ID is the numeric ID of the organization.

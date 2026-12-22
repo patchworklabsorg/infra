@@ -31,6 +31,11 @@
       file = ../../secrets/stash-staging-env.age;
       mode = "400";
     };
+    # EVENTS_KRATER_SECRET. weft loads the same file (../weft/krater.nix).
+    stash-krater-events-staging = {
+      file = ../../secrets/stash-krater-events-staging.age;
+      mode = "400";
+    };
   };
 
   # The containers read their env file only when they start, and the file's
@@ -43,12 +48,19 @@
     let
       prod = builtins.hashFile "sha256" ../../secrets/stash-env.age;
       staging = builtins.hashFile "sha256" ../../secrets/stash-staging-env.age;
+      stagingEvents = builtins.hashFile "sha256" ../../secrets/stash-krater-events-staging.age;
     in
     {
       stash-web.restartTriggers = [ prod ];
       stash-worker.restartTriggers = [ prod ];
-      stash-staging-web.restartTriggers = [ staging ];
-      stash-staging-worker.restartTriggers = [ staging ];
+      stash-staging-web.restartTriggers = [
+        staging
+        stagingEvents
+      ];
+      stash-staging-worker.restartTriggers = [
+        staging
+        stagingEvents
+      ];
     };
 
   patchwork.services.stash = {
@@ -69,6 +81,7 @@
       image = "ghcr.io/patchworklabsorg/stash:main";
       port = 3008;
       environmentFile = config.age.secrets.stash-staging-env.path;
+      extraEnvironmentFiles = [ config.age.secrets.stash-krater-events-staging.path ];
       dataDir = "/data/stash-staging";
       workerMemory = "2g";
       # Not secret, and extraEnv overrides the env file, so nobody can point
@@ -78,6 +91,13 @@
         STASH_HOSTS = "stash-staging.patchworklabs.org";
         # One capture at a time on staging: production's two plus this on 6 GB.
         GOOD_JOB_MAX_THREADS = "1";
+        # Signed events to Krater staging (docs/deploy.md of Stash, "Events to
+        # patch apps"). Never name production Krater here. The client id is
+        # stagingWeaveClientId in ../weft/krater.nix, and it is not secret. The
+        # check krater-weft fails when the id or the URL is not Krater's.
+        EVENTS_CLIENTS = "krater";
+        EVENTS_KRATER_CLIENT_ID = "vTt8nTKFw7Qau8S2aBfhXrBQuCi1PbduyF0x6sH5QJo";
+        EVENTS_KRATER_URL = "https://krater-staging.patchworklabs.org/stash/events";
       };
     };
   };

@@ -81,6 +81,9 @@ let
 
   envFile = ../../secrets/krater-staging-env.age;
   enable = stagingWeaveClientId != "" && builtins.pathExists envFile;
+  # The secret that signs Stash staging's events to Krater staging. hank loads
+  # the same file (../hank/stash.nix).
+  stashEventsFile = ../../secrets/stash-krater-events-staging.age;
 
   production = import ./krater-production.nix;
   prodEnvFile = ../../secrets/krater-env.age;
@@ -136,6 +139,10 @@ in
         file = ../../secrets/krater-staging-lambda-key.age;
         mode = "400";
       };
+      stash-krater-events-staging = {
+        file = stashEventsFile;
+        mode = "400";
+      };
     })
   ];
 
@@ -179,7 +186,12 @@ in
       in
       {
         krater-storage.restartTriggers = [ hash ];
-        krater-web.restartTriggers = [ hash ];
+        # Only the portal reads the Stash events secret. A new one replaces its
+        # container and restarts the worker (blue/green). Storage stays up.
+        krater-web.restartTriggers = [
+          hash
+          (builtins.hashFile "sha256" stashEventsFile)
+        ];
         krater-worker.restartTriggers = [ hash ];
       }
     ))
@@ -228,6 +240,10 @@ in
     };
     # A backup is in 1Password (Patchwork Labs, "Krater staging Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-staging-project-secrets-key.path;
+
+    # KRATER_STASH_EVENTS_SECRET, for POST /stash/events. Without it, Krater
+    # answers 404 there. A Krater build that does not know it ignores it.
+    webEnvironmentFiles = [ config.age.secrets.stash-krater-events-staging.path ];
 
     # Cloudflare, Traefik on alastor and nginx on weft (see trustedProxyCount).
     extraEnv = {

@@ -11,6 +11,7 @@
   weft,
   skein,
   hem,
+  hank,
   edgeModule,
 }:
 let
@@ -65,6 +66,8 @@ let
   pvc = prod.systemd.services;
   pvhosts = prod.services.nginx.virtualHosts;
   svc = on.systemd.services;
+  stash = hank.config.patchwork.services.stash;
+  stashSvc = hank.config.systemd.services;
   vhosts = on.services.nginx.virtualHosts;
   edgeToml = edge.environment.etc."traefik/conf.d/patchwork.toml".source;
   checks = {
@@ -140,6 +143,25 @@ let
     "production archives go to production Stash" =
       prod.patchwork.services.krater-production.extraEnv.KRATER_STASH_URL
       == "https://stash.patchworklabs.org";
+    # The way back: Stash staging signs events to Krater staging. Both hosts
+    # load one file, and Stash knows Krater by its Weave client id.
+    "Stash staging sends events to Krater staging" =
+      stash.staging.extraEnv.EVENTS_CLIENTS == "krater"
+      && stash.staging.extraEnv.EVENTS_KRATER_CLIENT_ID == on.patchwork.services.krater.weave.clientId
+      &&
+        stash.staging.extraEnv.EVENTS_KRATER_URL
+        == "https://${on.patchwork.services.krater.domain}/stash/events";
+    "Stash staging and Krater staging load the same events secret" =
+      hank.config.age.secrets.stash-krater-events-staging.file
+      == on.age.secrets.stash-krater-events-staging.file
+      && stash.staging.extraEnvironmentFiles == [ "/run/agenix/stash-krater-events-staging" ]
+      &&
+        on.patchwork.services.krater.webEnvironmentFiles == [ "/run/agenix/stash-krater-events-staging" ];
+    # Until production has its own secret (README, "Stash events to Krater").
+    "no production events yet" =
+      !(stash.extraEnv ? EVENTS_CLIENTS)
+      && stash.extraEnvironmentFiles == [ ]
+      && prod.patchwork.services.krater-production.webEnvironmentFiles == [ ];
     "staging shows the staging marker" = on.patchwork.services.krater.extraEnv.KRATER_STAGING == "true";
     "production has no staging marker" =
       !(prod.patchwork.services.krater-production.extraEnv ? KRATER_STAGING);
@@ -305,6 +327,23 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'http://127.0.0.1:$(port_of "$1")/healthz' "$converge"
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
+  # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
+  events=/run/agenix/stash-krater-events-staging
+  webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")
+  grep -F "grep -E '^KRATER_' $events" "$webenv"
+  absent "$events" "$converge"
+  absent "$events" ${svc.krater-worker.serviceConfig.ExecStart}
+  for f in ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList svc.krater-worker.serviceConfig.ExecStartPre))}; do
+    absent "$events" "$f"
+  done
+  # Stash staging's web and worker get it, with the plain settings. Production's do not.
+  for f in ${stashSvc.stash-staging-web.serviceConfig.ExecStart} ${stashSvc.stash-staging-worker.serviceConfig.ExecStart}; do
+    grep -F -- "--env-file /run/agenix/stash-staging-env --env-file $events " "$f"
+    grep -F -- "--env 'EVENTS_CLIENTS=krater'" "$f"
+  done
+  for f in ${stashSvc.stash-web.serviceConfig.ExecStart} ${stashSvc.stash-worker.serviceConfig.ExecStart}; do
+    absent krater "$f"
+  done
   # The worker moves to a release only once that release is healthy, and before nginx sends it anyone.
   grep -F 'systemctl --no-block try-restart krater-worker.service' "$converge"
   order=$(grep -nE '^ *(if \[ -z "\$ok" \]; then|move_worker|serve "\$new")$' "$converge" | tail -3 | sed 's/^[0-9]*: *//')

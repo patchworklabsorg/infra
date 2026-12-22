@@ -74,6 +74,7 @@ let
       port,
       image,
       environmentFile,
+      extraEnvironmentFiles,
       dataDir,
       extraEnv,
       workerMemory,
@@ -117,7 +118,9 @@ let
         ${dockerBin} run \
           --name ${name}-${unit} \
           --network host \
-          --env-file ${environmentFile} \
+          --env-file ${environmentFile}${
+            lib.concatMapStrings (f: " --env-file ${f}") extraEnvironmentFiles
+          } \
           --env RAILS_ENV=${railsEnv} \
           --env STASH_STORAGE_SERVICE=disk \
           --env STASH_STORAGE_PATH=${lib.escapeShellArg dataDir} \
@@ -129,9 +132,9 @@ let
       # ── Web (Rails) ─────────────────────────────────────────────────────────
       systemd.services."${name}-web" = lib.recursiveUpdate (common "web") {
         description = "${label} web";
-        # Until the env file decrypts on this host (its key must be a recipient),
+        # Until the env files decrypt on this host (its key must be a recipient),
         # the unit does not start, instead of restarting and pulling every 10 s.
-        unitConfig.ConditionPathExists = environmentFile;
+        unitConfig.ConditionPathExists = [ environmentFile ] ++ extraEnvironmentFiles;
         serviceConfig = {
           ExecStartPre = [
             prepareData
@@ -206,6 +209,16 @@ let
       '';
     };
 
+    extraEnvironmentFiles = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      description = ''
+        More env files (agenix secrets) for web and worker, for example a
+        secret that Stash shares with another app. A later file overrides an
+        earlier one, and all of them override environmentFile.
+      '';
+    };
+
     dataDir = lib.mkOption {
       type = lib.types.path;
       default = defaults.dataDir;
@@ -271,6 +284,7 @@ in
           port
           image
           environmentFile
+          extraEnvironmentFiles
           dataDir
           extraEnv
           workerMemory
@@ -285,6 +299,7 @@ in
           port
           image
           environmentFile
+          extraEnvironmentFiles
           dataDir
           extraEnv
           workerMemory

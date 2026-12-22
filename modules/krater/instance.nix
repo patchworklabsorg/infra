@@ -181,7 +181,8 @@ let
     grep -E '^KRATER_' ${cfg.environmentFile} > ${envDir}/app.env
   '';
 
-  # The portal's env: app.env plus the project-secrets keys (comma-separated, newest first).
+  # The portal's env: app.env, the project-secrets keys (comma-separated, newest first) and the KRATER_ keys of
+  # webEnvironmentFiles.
   writeWebEnv = pkgs.writeShellScript "${prefix}-web-env" ''
     set -euo pipefail
     umask 077
@@ -190,7 +191,7 @@ let
       ${lib.optionalString (cfg.projectSecretsKeyFile != null) ''
         keys=$(grep -vE '^[[:space:]]*(#|$)' ${cfg.projectSecretsKeyFile} | tr -d '[:blank:]' | paste -sd, -)
         echo "KRATER_PROJECT_SECRETS_KEY=$keys"
-      ''}
+      ''}${lib.concatMapStrings (f: "grep -E '^KRATER_' ${f}\n") cfg.webEnvironmentFiles}
     } > ${envDir}/web.env
   '';
 
@@ -522,6 +523,16 @@ in
     environmentFile = lib.mkOption {
       type = lib.types.path;
       description = "Env file (an agenix secret) with the keys listed at the top of this module.";
+    };
+
+    webEnvironmentFiles = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      description = ''
+        More env files (agenix secrets), for example a secret that Krater shares with another app. Their KRATER_
+        lines go into the portal's env only. The other lines are for the other app and stay out. A file that is
+        missing or has no KRATER_ line fails the start.
+      '';
     };
 
     projectSecretsKeyFile = lib.mkOption {

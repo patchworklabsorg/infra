@@ -228,7 +228,7 @@ The events go to the public name of Krater (`POST /stash/events`), through alast
 | Stash, web and worker | `staging.extraEnvironmentFiles` and the `EVENTS_*` lines of `staging.extraEnv` in `hosts/hank/stash.nix` |
 | Krater, portal only | `webEnvironmentFiles` in `hosts/weft/krater.nix` |
 
-Without the secret, Krater answers 404. Stash tries an event again for about 23 hours, so an event that arrives before Krater is ready is not lost. The state of the events is on `/admin/events` in Stash.
+Without the secret, Krater answers 404. Stash tries an event again for about 23 hours, then it gives up. Turn on the Krater side less than a day after the Stash side. The state of the events is on `/admin/events` in Stash.
 
 To turn production on, after staging works:
 
@@ -237,7 +237,7 @@ To turn production on, after staging works:
 3. In `hosts/weft/krater.nix`, do the same for `krater-production` as for staging: the `age.secrets` entry, `webEnvironmentFiles`, and the hash of the file in `krater-prod-web.restartTriggers`.
 4. In `hosts/hank/stash.nix`, do the same for production: the `age.secrets` entry, `extraEnvironmentFiles`, the hash of the file in the restart triggers of `stash-web` and `stash-worker`, and the three `EVENTS_*` lines in `extraEnv`. Use `productionWeaveClientId` and `https://krater.patchworklabs.org/stash/events`.
 5. In `tests/krater-weft.nix`, replace the check "no production events yet" and the `absent krater` lines with the production checks.
-6. Merge. hank restarts Stash production, and weft restarts Krater production.
+6. Merge. hank restarts Stash production, and weft restarts Krater production. The Stash restart also pulls the newest `stash:main` image, runs its migrations and stops the captures that run. Krater production is down for a short time, unless blue/green is on for it.
 
 To rotate a secret, delete its `.age` file, run the script again, and merge. hank and weft switch at different times. Krater refuses the events between the two, and Stash tries them again.
 

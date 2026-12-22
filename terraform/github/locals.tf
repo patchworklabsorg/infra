@@ -78,6 +78,8 @@ locals {
       wiki        = false
       projects    = false
       checks      = ["yaml syntax", "dns records", "tools tests"]
+      # deploy.yml refuses a push that deletes more than 3 records in total.
+      queue_group = 1
     }
     "weave-kyc-proposal" = {
       description  = "VERY PRIVATE/INTERNAL - Jasper's proposal for weave kyc (not called kyc)"

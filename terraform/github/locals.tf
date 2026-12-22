@@ -9,6 +9,8 @@ locals {
       projects      = true
       delete_branch = true
       checks        = ["test", "runner"]
+      # CI builds an image for the tip of each push, and every commit needs one.
+      queue_group = 1
     }
     "quilt" = {
       description = "Central funding and records system for Patchwork Labs patches"
@@ -100,6 +102,8 @@ locals {
       wiki        = false
       projects    = false
       checks      = ["scan_ruby", "lint", "herb", "test", "build"]
+      # As for krater: one image for each push.
+      queue_group = 1
     }
   }
 
@@ -107,12 +111,13 @@ locals {
   # has no queue for a private repo below Enterprise Cloud, and no org ruleset
   # can require one, so this is where the default lives.
   # checks = CI jobs that must pass. Each one must run on `merge_group`, or the
-  # queue stops. queue_timeout = minutes the queue waits for them.
+  # queue stops. queue_timeout = minutes the queue waits for them. queue_group =
+  # most pull requests in one push to the branch.
   merge_queues = {
     for k, v in local.repos : k => {
-      checks       = try(v.checks, [])
-      timeout      = try(v.queue_timeout, 30)
-      merge_method = try(v.squash_merge, true) ? "SQUASH" : "MERGE"
+      checks  = try(v.checks, [])
+      timeout = try(v.queue_timeout, 30)
+      group   = try(v.queue_group, 5)
     }
     if v.visibility == "public" && !try(v.archived, false) && try(v.default_branch, "main") != null && try(v.merge_queue, true)
   }

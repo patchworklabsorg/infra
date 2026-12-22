@@ -54,8 +54,9 @@ import {
 
 # The other queue rulesets are new. Weave's was made by hand on 2026-12-22.
 import {
-  to = github_repository_ruleset.queue["weave"]
-  id = "weave:30187885"
+  for_each = { for k, id in { "weave" = "30187885" } : k => id if contains(keys(local.merge_queues), k) }
+  to       = github_repository_ruleset.queue[each.key]
+  id       = "${each.key}:${each.value}"
 }
 
 # The ID is the numeric ID of the organization.

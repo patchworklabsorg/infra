@@ -164,12 +164,12 @@ resource "github_repository_ruleset" "queue" {
 
   rules {
     merge_queue {
-      merge_method                      = each.value.merge_method
+      merge_method                      = "SQUASH"
       grouping_strategy                 = "ALLGREEN"
       check_response_timeout_minutes    = each.value.timeout
       max_entries_to_build              = 5
       min_entries_to_merge              = 1
-      max_entries_to_merge              = 5
+      max_entries_to_merge              = each.value.group
       min_entries_to_merge_wait_minutes = 1
     }
 

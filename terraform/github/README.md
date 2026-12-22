@@ -70,7 +70,7 @@ The queue tests only the checks in `checks`. With no `checks`, it merges without
 2. Add the job name to `checks` in `local.repos`. Do not add a job that has a `paths:` filter: it never reports on other pull requests, and they wait forever.
 3. Set `queue_timeout` if the checks can take more than 30 minutes.
 
-The queue blocks direct pushes to the default branch. Org owners can bypass it. In a new, empty repository, an owner makes the first push.
+The queue blocks direct pushes to the default branch. Org owners can bypass it. A new repository is empty, so add it in two steps: set `default_branch = null`, apply, and push `main`. Then remove `default_branch` and apply again, which adds the queue.
 
 ## Add a team member
 

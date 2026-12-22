@@ -18,6 +18,12 @@
 --                rows there, and change only the columns the app must change,
 --                so a console cannot delete or rewrite its own records. See
 --                docs/CONSOLE_ACCESS.md in the Weave repo.
+--   weave_read   the role Blazer signs in with. It may read the primary
+--                database and change no table. Like any role, it can change
+--                its own password and settings; the next weave-web start sets
+--                them again. It signs in with
+--                BLAZER_DB_PASSWORD from the env file. Without that key it
+--                cannot sign in, and Weave's Blazer uses weave_app.
 --
 -- weave_app signs in with POSTGRES_PASSWORD from the instance env file. The
 -- module passes the current file to psql (`docker exec --env-file`), so a new
@@ -42,6 +48,24 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'weave_audit') AS create
   CREATE ROLE weave_audit NOLOGIN;
 \endif
 
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'weave_read') AS create_read \gset
+\if :create_read
+  CREATE ROLE weave_read NOLOGIN;
+\endif
+ALTER ROLE weave_read WITH NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE weave_read RESET ALL;
+-- The grants are the limit. This setting is a second layer: a session can turn
+-- it off and could then still make large objects.
+ALTER ROLE weave_read SET default_transaction_read_only = on;
+\set read_password `printf '%s' "$BLAZER_DB_PASSWORD"`
+SELECT :'read_password' <> '' AS has_read_password \gset
+\if :has_read_password
+  ALTER ROLE weave_read LOGIN PASSWORD :'read_password';
+\else
+  ALTER ROLE weave_read NOLOGIN PASSWORD NULL;
+\endif
+\unset read_password
+
 -- The app knows POSTGRES_PASSWORD, so the superuser must not accept it. The
 -- module sets lock_superuser only when dbRoles.lockSuperuser is on: a deploy
 -- that rolls back to units that sign in as `weave` then fails, so this comes
@@ -63,5 +87,6 @@ BEGIN
   FOR db IN SELECT datname FROM pg_database WHERE datname IN ('weave_production', 'weave_production_queue') LOOP
     EXECUTE format('ALTER DATABASE %I OWNER TO weave', db);
     EXECUTE format('ALTER ROLE weave_app IN DATABASE %I RESET ALL', db);
+    EXECUTE format('ALTER ROLE weave_read IN DATABASE %I RESET ALL', db);
   END LOOP;
 END $$;

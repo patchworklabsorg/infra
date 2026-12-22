@@ -25,7 +25,15 @@ pkgs.runCommand "weave-db-roles"
     pg_ctl -o "-c listen_addresses= -k $PGHOST" -l $TMPDIR/pg.log -w start >/dev/null
     trap 'pg_ctl -m fast -w stop >/dev/null' EXIT
 
-    as() { local role=$1 db=$2; shift 2; psql -X -q -At -v ON_ERROR_STOP=1 -U "$role" -d "$db" -c "$*"; }
+    # The role weave_read_rw is weave_read with its read-only setting off.
+    as() {
+      local role=$1 db=$2; shift 2
+      if [ "$role" = weave_read_rw ]; then
+        role=weave_read
+        local -x PGOPTIONS="-c default_transaction_read_only=off"
+      fi
+      psql -X -q -At -v ON_ERROR_STOP=1 -U "$role" -d "$db" -c "$*"
+    }
     ok() { as "$@" >/dev/null || { echo "FAILED, should work: $*" >&2; exit 1; }; }
     no() {
       if as "$@" >/dev/null 2>&1; then
@@ -49,7 +57,7 @@ pkgs.runCommand "weave-db-roles"
 
     # roles <audit_owner> <lock_superuser>: what the module's db_roles does.
     roles() {
-      POSTGRES_PASSWORD=app-pw psql -X -q -v ON_ERROR_STOP=1 -U weave -d postgres \
+      POSTGRES_PASSWORD=app-pw BLAZER_DB_PASSWORD=''${READ_PW-read-pw} psql -X -q -v ON_ERROR_STOP=1 -U weave -d postgres \
         -v lock_superuser="$2" -f $roles || return 1
       # The return keeps a failure visible also where set -e is off (in an if).
       for db in weave_production weave_production_queue; do
@@ -100,6 +108,41 @@ pkgs.runCommand "weave-db-roles"
       is weave_audit weave $P "SELECT tableowner FROM pg_tables WHERE tablename = '$t'"
     done
 
+    # weave_read (Blazer) reads everything in the primary database.
+    is "t|f|f|f" weave postgres "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = 'weave_read'"
+    is t weave postgres "SELECT rolpassword IS NOT NULL FROM pg_authid WHERE rolname = 'weave_read'"
+    is 2 weave_read $P "SELECT count(*) FROM users"
+    ok weave_read $P "SELECT count(*) FROM console1984_commands"
+    # It changes no table, also with the read-only setting off. The setting
+    # goes in at sign-in, so the grants alone must refuse these.
+    is off weave_read_rw $P "SHOW default_transaction_read_only"
+    for sql in "UPDATE users SET role = 3" "INSERT INTO things (name) VALUES ('x')" "DELETE FROM things" \
+               "TRUNCATE things" "DROP TABLE things" "CREATE TABLE by_read (id int)" "CREATE TEMP TABLE by_read (id int)" \
+               "CREATE SCHEMA by_read" "SELECT nextval('things_id_seq')" "SET ROLE weave_app" \
+               "ALTER ROLE weave_read SUPERUSER"; do
+      no weave_read $P "$sql"
+      if refusal=$(as weave_read_rw $P "$sql" 2>&1); then
+        echo "WORKED, should fail: weave_read with writes on: $sql" >&2
+        exit 1
+      fi
+      case $refusal in
+        *"permission denied"*|*"must be owner"*) ;;
+        *) echo "failed for another reason: $sql: $refusal" >&2; exit 1 ;;
+      esac
+    done
+    is 0 weave $P "SELECT max(role) FROM users"
+    # It reads nothing in the queue database.
+    as weave weave_production_queue "CREATE TABLE jobs (id int)"
+    roles weave_audit false
+    no weave_read weave_production_queue "SELECT * FROM jobs"
+    # Without BLAZER_DB_PASSWORD it cannot sign in. The next run with the key
+    # lets it in again.
+    READ_PW= roles weave_audit false
+    no weave_read $P "SELECT 1"
+    is t weave postgres "SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = 'weave_read'"
+    roles weave_audit false
+    ok weave_read $P "SELECT 1"
+
     # App tables: migrations work.
     ok weave_app $P "ALTER TABLE things ADD COLUMN size int"
     ok weave_app $P "CREATE TABLE more_things (id bigserial PRIMARY KEY)"
@@ -139,6 +182,7 @@ pkgs.runCommand "weave-db-roles"
     roles weave_audit false
     is weave_app weave $P "SELECT tableowner FROM pg_tables WHERE tablename = 'made_by_superuser'"
     is weave_app weave $P "SELECT tableowner FROM pg_tables WHERE tablename = 'more_things'"
+    ok weave_read $P "SELECT * FROM more_things"
 
     # The flagged migration: weave_app owns the audit tables for one run and
     # can change rows and add columns and foreign keys. The version table

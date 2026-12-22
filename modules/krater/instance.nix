@@ -75,10 +75,15 @@ let
       echo "${prefix}-deploy: the build of $sha failed; source-rev is back at '$old'" >&2
       exit 1
     fi
+    ${lib.optionalString cfg.blueGreen.enable ''
+      oldWorker=$(${systemctl} show --property InvocationID --value ${prefix}-worker)
+    ''}
     /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web
-    # krater-worker restarts with krater-web (partOf) and can still be starting.
-    for _ in $(seq 1 30); do
-      if ${systemctl} is-active --quiet ${prefix}-web ${prefix}-worker; then
+    # krater-worker restarts with krater-web and can still be starting. Blue/green: the old worker can still
+    # be finishing its tasks, so wait for another run of the unit.
+    for _ in $(seq 1 ${if cfg.blueGreen.enable then "120" else "30"}); do
+      if ${systemctl} is-active --quiet ${prefix}-web ${prefix}-worker${lib.optionalString cfg.blueGreen.enable '' \
+        && [ "$(${systemctl} show --property InvocationID --value ${prefix}-worker)" != "$oldWorker" ]''}; then
         ${systemctl} is-active ${prefix}-web ${prefix}-worker
         exit 0
       fi
@@ -292,7 +297,8 @@ let
   # `port`, green on `blueGreen.standbyPort`), waits for its /healthz to answer 200, points nginx at it
   # (`blueGreen.upstreamFile`, then a reload, which lets requests in flight finish), and only then
   # stops the old container, giving uvicorn 30 s to finish its requests. A release that never gets
-  # healthy is removed and the old one keeps serving. Run again with the same release and settings (a
+  # healthy is removed and the old one keeps serving. The worker keeps running on the old release until the
+  # new one is healthy, then restarts on it (`move_worker`). Run again with the same release and settings (a
   # reboot, a second restart), it changes nothing. The containers are Docker's (--restart
   # unless-stopped), not systemd units, so a restart of this unit never stops the one serving.
   activeFile = "${stateDir}/active-slot";
@@ -344,6 +350,13 @@ let
         echo "$1" > ${activeFile}
       }
 
+      # Restarts the worker on the release and settings just prepared. Without waiting: the unit is ordered
+      # after this one, so its start waits for this script to end. A worker an admin stopped stays stopped.
+      move_worker() {
+        echo "$image" > ${envDir}/image
+        systemctl --no-block try-restart ${prefix}-worker.service
+      }
+
       # The one container from before blue/green (stopped by its old unit) holds no port, but its name
       # would confuse `docker ps`.
       docker rm -f ${prefix}-web >/dev/null 2>&1 || true
@@ -357,7 +370,7 @@ let
         && [ "$(docker inspect --format '{{index .Config.Labels "krater.env"}}' "${prefix}-web-$active")" = "$envsum" ] \
         && healthy "$active"; then
         serve "$active"
-        echo "$image" > ${envDir}/image
+        move_worker
         echo "${prefix}: $image already serves from the $active slot"
         exit 0
       fi
@@ -432,8 +445,9 @@ let
         exit 1
       fi
 
+      # The worker first: once the new portal serves, it can queue a task the old worker doesn't know.
+      move_worker
       serve "$new"
-      echo "$image" > ${envDir}/image
       echo "${prefix}: $image serves from the $new slot"
       # The reload keeps nginx's old workers until the requests they hold are done; give those a moment,
       # then let uvicorn finish what it has (SIGTERM, 30 s) before the old release goes.
@@ -1055,14 +1069,17 @@ in
           name = "worker";
           description = "Krater worker (procrastinate)";
           # Runs the image and env krater-web just prepared, after its migrations. partOf carries a
-          # deploy's `restart krater-web` over to the worker, as in the Weave module. Two tasks at a time, so
+          # deploy's `restart krater-web` over to the worker, as in the Weave module; it also stops the worker
+          # before krater-web even begins, so under blue/green krater-web restarts it instead, once the new
+          # release is healthy (`move_worker`). Until then the old worker goes on starting, watching and ending
+          # machines; the migrations only add, so it works on the newer schema. Two tasks at a time, so
           # the minute's compute scheduler pass never waits behind the slow price-history run.
           after = [ "${prefix}-web.service" ];
           # Blue/green: a release that fails to start leaves the old one serving, and the worker must
           # come back (on the old image) rather than wait for a web unit that failed.
           requires = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
           wants = lib.optional cfg.blueGreen.enable "${prefix}-web.service";
-          partOf = [ "${prefix}-web.service" ];
+          partOf = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
           preStart = [ writeWorkerEnv ];
           # Blue/green: time for a scheduler pass or a price check to finish before the worker stops.
           stopTimeout = if cfg.blueGreen.enable then 120 else null;
@@ -1255,24 +1272,42 @@ in
                 exit 1
               fi
             ''}
+            ${lib.optionalString cfg.blueGreen.enable ''
+              oldWorker=$(systemctl show --property InvocationID --value ${prefix}-worker)
+            ''}
             if ! systemctl restart ${prefix}-web; then
-              # The old container is gone already, so start the old version again.
+              # ${if cfg.blueGreen.enable then "The old version still runs; put its release back." else "The old container is gone already, so start the old version again."}
               restore
               failed
               echo "$remote did not start; starting ''${current:-${cfg.rev}} again" >&2
               systemctl restart ${prefix}-web || true
               exit 1
             fi
-            # The worker restarts with web (partOf). /healthz/worker answers 200 only while the
-            # worker beats, so both answering 200 means the new version runs.
+            # The worker restarts with web. /healthz/worker answers 200 only while the worker beats, so both
+            # answering 200 means the new version runs.
             ${lib.optionalString cfg.blueGreen.enable ''
               # Blue/green: the slot ${prefix}-web just made the one serving.
               if [ "$(cat ${activeFile} 2>/dev/null)" = green ]; then port=${toString cfg.blueGreen.standbyPort}; else port=${toString cfg.port}; fi
+              # The old worker ran until a moment ago, and its last beat counts for minutes. So the new one
+              # must have beaten itself: another run of the unit, and a beat since that run began. It beats
+              # once a minute, after the old one's tasks end (up to 2 minutes) and its own start.
+              new_worker_beats() {
+                [ "$(systemctl is-active ${prefix}-worker)" = active ] || return 1
+                [ "$(systemctl show --property InvocationID --value ${prefix}-worker)" != "$oldWorker" ] || return 1
+                since=$(date -d "$(systemctl show --property ActiveEnterTimestamp --value ${prefix}-worker)" +%s)
+                beat=$(curl -fsS "http://127.0.0.1:$port/healthz/worker" | jq -r '.last_heartbeat // empty')
+                [ -n "$beat" ] && [ "$(date -d "$beat" +%s)" -ge "$since" ]
+              }
             ''}
-            for _ in $(seq 1 60); do
+            for _ in $(seq 1 ${if cfg.blueGreen.enable then "180" else "60"}); do
               sleep 2
               if curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz \
-                && curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz/worker; then
+                && ${
+                  if cfg.blueGreen.enable then
+                    "new_worker_beats"
+                  else
+                    "curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz/worker"
+                }; then
                 echo "$remote is live"
                 exit 0
               fi

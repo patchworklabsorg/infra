@@ -33,7 +33,8 @@
 # Blue/green (`blueGreen.enable`, on for staging): krater-web is then a oneshot that starts each release in
 # the idle slot (containers krater-web-blue on `port`, krater-web-green on `blueGreen.standbyPort`), waits for
 # its /healthz, points nginx at it (`blueGreen.upstreamFile`) and only then stops the old one, so a deploy has
-# no gap and a release that fails to start never serves. The same three commands deploy. The slots are
+# no gap and a release that fails to start never serves. krater-worker keeps running on the old release until
+# then, and only then restarts on the new one. The same three commands deploy. The slots are
 # Docker containers (--restart unless-stopped), so `systemctl stop krater-web` leaves the portal up: stop it
 # with `docker stop krater-web-blue krater-web-green`. Logs: `journalctl -t krater-web`.
 #

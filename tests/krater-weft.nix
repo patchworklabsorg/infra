@@ -362,6 +362,8 @@ pkgs.runCommand "krater-weft" { } ''
   # when a build fails.
   grep -F 'api.github.com/repos/patchworklabsorg/krater/commits/' ${svc.krater-follow.serviceConfig.ExecStart}
   grep -F 'refs/heads/main' ${svc.krater-follow.serviceConfig.ExecStart}
+  # The merge queue's green checks alone do not deploy a commit that has no image yet.
+  grep -F '.name == "image" and .conclusion == "success"' ${svc.krater-follow.serviceConfig.ExecStart}
   grep -F 'echo "$current" > /var/lib/krater/source-rev' ${svc.krater-follow.serviceConfig.ExecStart}
   # An empty source-rev (the `rev` fallback) stays empty, not one newline.
   grep -F ': > /var/lib/krater/source-rev' ${svc.krater-follow.serviceConfig.ExecStart}

@@ -734,7 +734,8 @@ in
         default = true;
         description = ''
           Deploy a commit only after all of its GitHub check runs passed. A commit with no check
-          runs waits. Needs `repo` on github.com.
+          runs waits, and with `registry` set, so does one whose `image` check has not passed.
+          Needs `repo` on github.com.
         '';
       };
       ancestorOf = lib.mkOption {
@@ -1228,7 +1229,15 @@ in
                 "https://api.github.com/repos/${toString githubSlug}/commits/$remote/check-runs?per_page=100" \
                 | jq -r '
                     if .total_count == 0 or any(.check_runs[]; .status != "completed") then "pending"
-                    elif all(.check_runs[]; .conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral") then "success"
+                    elif all(.check_runs[]; .conclusion == "success" or .conclusion == "skipped" or .conclusion == "neutral") then
+                      ${
+                        # The merge queue tests a commit before it is on main, and skips its image. Until
+                        # the push run starts, those green checks are the only ones on the commit.
+                        if cfg.registry == null then
+                          ''"success"''
+                        else
+                          ''if any(.check_runs[]; .name == "image" and .conclusion == "success") then "success" else "pending" end''
+                      }
                     else "failure" end')
               if [ "$checks" = pending ]; then
                 echo "$remote: checks are not done yet"

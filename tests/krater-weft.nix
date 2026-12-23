@@ -22,6 +22,20 @@ let
     (weft.extendModules {
       modules = [ { patchwork.services.krater.enable = lib.mkForce false; } ];
     }).config;
+  # Partner compute turned on in the module, with or without staging's secret.
+  partnerSites = "/run/krater/partner-sites.json";
+  partner =
+    (weft.extendModules {
+      modules = [
+        {
+          patchwork.services.krater.compute = {
+            partnerSitesFile = lib.mkForce partnerSites;
+            definitionFiles = lib.mkForce true;
+          };
+        }
+      ];
+    }).config.systemd.services;
+  hasPartnerSites = builtins.pathExists ../secrets/krater-staging-partner-sites.age;
   schemaFor = (import ../hosts/central-db-schema.nix).schemaFor;
   schemaOff = schemaFor false;
   schemaOn = schemaFor true;
@@ -184,6 +198,15 @@ let
       &&
         on.patchwork.services.krater.projectSecretsKeyFile
         == "/run/agenix/krater-staging-project-secrets-key";
+    # Partner compute and definition files wait for the secret, and are staging's only.
+    "staging partner compute follows its secret" =
+      on.patchwork.services.krater.compute.partnerSitesFile
+      == (if hasPartnerSites then partnerSites else null)
+      && on.patchwork.services.krater.compute.definitionFiles == hasPartnerSites
+      && (on.age.secrets ? krater-staging-partner-sites) == hasPartnerSites;
+    "no partner compute in production" =
+      prod.patchwork.services.krater-production.compute.partnerSitesFile == null
+      && !prod.patchwork.services.krater-production.compute.definitionFiles;
     "storage volume limit" =
       on.patchwork.services.krater.storage.maxVolumes == 16
       && prod.patchwork.services.krater-production.storage.maxVolumes == 50;
@@ -360,6 +383,24 @@ pkgs.runCommand "krater-weft" { } ''
   # lib.escapeShellArg quotes the pair, because of the "=".
   grep -F -- "--env 'KRATER_EDGE_PING_EXPECTED=true'" ${svc.krater-worker.serviceConfig.ExecStart}
   grep -F -- "--env 'KRATER_EDGE_PING_EXPECTED=true'" ${pvc.krater-prod-worker.serviceConfig.ExecStart}
+  # Partner compute: the settings check, the database wait, the migrations, the new slot and the worker mount the
+  # sites file, and its content is part of what decides if the serving slot is replaced.
+  pmount="--mount type=bind,source=${partnerSites},target=/run/secrets/partner-sites.json,readonly"
+  tr -d "'" < ${partner.krater-web.serviceConfig.ExecStart} > partner-web
+  tr -d "'" < ${partner.krater-worker.serviceConfig.ExecStart} > partner-worker
+  test "$(grep -F -- "$pmount" partner-web | grep -vcF sha256sum)" = 4
+  grep -F 'cat ${partnerSites}; } | sha256sum' partner-web
+  grep -F -- "$pmount" partner-worker
+  for f in partner-web partner-worker; do
+    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,lambda,partner ' "$f"
+    grep -F -- '--env KRATER_PARTNER_SITES_FILE=/run/secrets/partner-sites.json ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
+  done
+  for f in ${pvc.krater-prod-web.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
+    absent partner "$f"
+    absent DEFINITION_FILES "$f"
+  done
   # Production's script does the same with its own names, ports, state and database host.
   pconverge=${pvc.krater-prod-web.serviceConfig.ExecStart}
   test "$(grep -cF -- "$skein" "$pconverge")" = 4

@@ -146,6 +146,15 @@ in
     weft
   ];
 
+  # Krater staging's partner compute sites file: JSON, in the format at the top
+  # of krater/partner/sites.py in patchworklabsorg/krater. Krater's portal and
+  # worker read it. Partner compute is off in staging until this file exists
+  # (../hosts/weft/krater.nix says how to make it).
+  "krater-staging-partner-sites.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Production's Vast key and project-secrets keys, as for staging. Backups
   # are in 1Password (Patchwork Labs).
   "krater-vast-key.age".publicKeys = [

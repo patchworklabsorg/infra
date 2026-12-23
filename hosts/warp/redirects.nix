@@ -10,8 +10,11 @@
 # - One origin (no trailing slash). The whole host redirects there, and the
 #   path and query stay.
 #
-# To add a redirect: add a line here. For a new host, also add a proxied A
-# record to alastor in patchworklabsorg/dns.
+# To add a redirect: add a line here. For a new host, also give alastor the
+# route once warp runs the change (in jaspermayone/infra, run
+# `nix flake update patchwork-infra`, then `deploy .#alastor`). Then merge a
+# proxied A record to alastor in patchworklabsorg/dns. Keep that order: with
+# the record first, the name gives an error until alastor has the route.
 {
   "forms.patchworklabs.org" = {
     # Project Ganymede application (Tally).

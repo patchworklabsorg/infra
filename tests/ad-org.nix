@@ -50,6 +50,35 @@ let
       null;
   upns = builtins.filter (x: x != null) (map upnOf org.users);
 
+  # Email addresses. "aliases" on a person lists the other addresses of that
+  # person, as the part before the @. converge.ps1 writes them to mail and
+  # proxyAddresses, and Entra Connect syncs them. The primary address is the
+  # UPN. An address must belong to one account only.
+  aliasPattern = "[a-z0-9]([a-z0-9._-]*[a-z0-9])?";
+  aliasUsers = builtins.filter (u: u ? aliases) org.users;
+  aliasesOf = u: if builtins.isList (u.aliases or null) then u.aliases else [ ];
+  addressesOf =
+    u:
+    if upnOf u == null then
+      [ ]
+    else
+      [ (upnOf u) ] ++ map (a: "${toString a}@${suffixOf u}") (aliasesOf u);
+  addresses = map lib.toLower (lib.concatMap addressesOf org.users);
+  addressErrors =
+    lib.concatMap (
+      u:
+      lib.optional (!builtins.isList u.aliases) "${u.sam}: aliases must be a list"
+      ++ lib.optional (
+        u.kind != "person" || suffixOf u != org.upnSuffix
+      ) "${u.sam}: aliases is only for a person with a ${org.upnSuffix} UPN. A sponsored project keeps its mail on Google and must not get proxyAddresses."
+      ++ lib.optional (u ? mail) "${u.sam}: aliases sets mail to the UPN, so remove mail"
+      ++ map (a: "${u.sam}: alias ${toString a} must be the part before the @, in lower case") (
+        builtins.filter (a: !builtins.isString a || builtins.match aliasPattern a == null) (aliasesOf u)
+      )
+    ) aliasUsers
+    ++ lib.optional (dupes addresses != [ ])
+      "an email address (UPN or alias) is on two users, or twice on one user: ${toString (dupes addresses)}";
+
   # Password policies. Every account that is not disabled must get a PSO
   # through a role group, so no account falls to the default by mistake.
   psos = org.passwordPolicy.psos;
@@ -372,8 +401,8 @@ let
     ++ reservedSams
     ++ lower org.privileged.groups
     ++ lower (if tiering == null then [ ] else tiering.jit.standingGroups or [ ]);
-  # Workspace group addresses from terraform/workspace. A user UPN must not
-  # be a group address, and a group must not take the local part of a
+  # Workspace group addresses from terraform/workspace. A user UPN or alias
+  # must not be a group address, and a group must not take the local part of a
   # sponsored project's address (organizers@ is on two domains).
   workspaceEmails =
     map (m: builtins.replaceStrings [ "\${var.primary_domain}" ] [ org.upnSuffix ] (builtins.head m))
@@ -407,8 +436,8 @@ let
     ++ map (n: "group ${n} has the local part of a Workspace address on another domain") (
       builtins.filter (n: lib.elem (lib.toLower n) (lower otherDomainLocals)) managedNames
     )
-    ++ map (u: "UPN ${u} is a Workspace group address") (
-      builtins.filter (u: lib.elem (lib.toLower u) (lower workspaceEmails)) upns
+    ++ map (a: "${a} (a UPN or an alias) is a Workspace group address") (
+      builtins.filter (a: lib.elem a (lower workspaceEmails)) (lib.unique addresses)
     )
     ++ lib.concatMap (
       g:
@@ -427,6 +456,7 @@ let
     tieringErrors
     ++ delegationErrors
     ++ groupNameErrors
+    ++ addressErrors
     ++ map (g: "builtinAdministrator.removeFrom: ${g} is not in privileged.groups") (
       builtins.filter (g: !lib.elem g org.privileged.groups) (org.builtinAdministrator.removeFrom or [ ])
     )

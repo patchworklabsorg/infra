@@ -64,6 +64,17 @@
     (Admin-Accounts -> Admin-Accounts/Tier0, Servers -> Servers/Tier0 for
     the Tier 0 member servers in tiering.computers). Other moves are Migrate.
 
+    "aliases" on a person is the list of the other email addresses of that
+    person, as the part before the @. Build then sets mail to the UPN and
+    proxyAddresses to "SMTP:<UPN>" (the primary address) and one
+    "smtp:<alias>@<UPN suffix>" for each alias. Microsoft Entra Connect
+    reads these. Build compares proxyAddresses as a set: the order does not
+    matter, the case does. It removes an SMTP address that is not in
+    org.json and keeps a value of another type (x500, sip). An address that
+    another user in org.json or another object in AD holds is reported, and
+    mail and proxyAddresses of that user are not changed. A user without
+    "aliases" keeps the mail and proxyAddresses it has.
+
     "weaveId" on a person is the Weave public id (PWL..., the OIDC sub).
     Build writes it to employeeID. A person without one is reported. A
     weaveId that another account already holds is reported and not set.
@@ -176,7 +187,7 @@ function Find-Object([string]$Filter, [string[]]$Properties = @()) {
 function Find-User([string]$Sam) {
     Get-ADUser -Filter "SamAccountName -eq '$Sam'" @ad -Properties `
         company, division, department, title, givenName, sn, displayName, manager, `
-        userPrincipalName, mail, employeeID, Enabled, ProtectedFromAccidentalDeletion
+        userPrincipalName, mail, proxyAddresses, employeeID, Enabled, ProtectedFromAccidentalDeletion
 }
 
 function Find-UserByEmployeeId([string]$Id) {
@@ -222,6 +233,99 @@ function Get-WantedUpn($u) {
         'service' { if (Test-Field $u 'upn') { return "$local@$(Get-UpnSuffixFor $u)" } }
     }
     $null
+}
+
+# --- Email addresses ---------------------------------------------------------
+# The part before the @ of an alias. Lower case, so two spellings of one
+# address cannot exist, and no character that needs an escape in a filter.
+$aliasPattern = '^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$'
+
+# The non-null values of a multi-value attribute, as strings.
+function Get-Values($Value) {
+    @(@($Value) | Where-Object { $null -ne $_ } | ForEach-Object { "$_" })
+}
+
+# True when two lists hold the same values. The order does not matter. The
+# case does: in proxyAddresses, "SMTP:" is the primary address and "smtp:"
+# is an alias.
+function Test-SameSet($Have, $Want) {
+    # @(): an empty list comes back from a function as $null.
+    $h = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Get-Values $Have), [StringComparer]::Ordinal)
+    $h.SetEquals([string[]]@(Get-Values $Want))
+}
+
+# Every address that org.json gives to a user: the UPN, and each alias on the
+# UPN suffix. Key: the address in lower case. Value: the sams that have it.
+$script:addressOwners = @{}
+function Initialize-Addresses {
+    $script:addressOwners = @{}
+    foreach ($u in $data.users) {
+        $upn = Get-WantedUpn $u
+        if (-not $upn) { continue }
+        $suffix = ($upn -split '@', 2)[1]
+        $list = @($upn)
+        if (Test-Field $u 'aliases') { $list += @(Get-Values $u.aliases | ForEach-Object { "$_@$suffix" }) }
+        foreach ($key in @($list | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)) {
+            if (-not $script:addressOwners.ContainsKey($key)) { $script:addressOwners[$key] = @() }
+            $script:addressOwners[$key] += $u.sam
+        }
+    }
+}
+
+# Objects in AD that hold an address: as a value of proxyAddresses (AD
+# ignores the case, so this finds SMTP: and smtp:), as mail or as the UPN.
+# Any class: a group or a contact can hold an address too.
+function Find-AddressHolder([string]$Address) {
+    Get-ADObject -LDAPFilter "(|(proxyAddresses=smtp:$Address)(mail=$Address)(userPrincipalName=$Address))" -Properties sAMAccountName @ad
+}
+
+# mail and proxyAddresses for an entry with "aliases", or $null after a
+# report. Entra Connect refuses an address that two objects hold, so one
+# conflict stops every address of this user.
+function Get-WantedAddresses($u, [string]$Upn, $Existing) {
+    $sam = $u.sam
+    if ($u.kind -ne 'person' -or -not $Upn -or ($Upn -split '@', 2)[1] -ne $data.upnSuffix) {
+        Write-Report "${sam}: `"aliases`" is only for a person with a $($data.upnSuffix) UPN. mail and proxyAddresses were not changed."
+        return $null
+    }
+    if (Test-Field $u 'mail') {
+        Write-Report "${sam}: `"aliases`" sets mail to the UPN, so remove `"mail`" from org.json. mail and proxyAddresses were not changed."
+        return $null
+    }
+    $ok = $true
+    $addresses = @($Upn)
+    foreach ($a in Get-Values $u.aliases) {
+        if ($a -cnotmatch $aliasPattern) {
+            Write-Report "${sam}: alias '$a' is not a local part (the part before the @: lower case letters, digits, dot, hyphen, underscore)."
+            $ok = $false
+            continue
+        }
+        $address = "$a@$($data.upnSuffix)"
+        if ($addresses -notcontains $address) { $addresses += $address }
+    }
+    if ($ok) {
+        foreach ($address in $addresses) {
+            foreach ($other in @($script:addressOwners[$address.ToLowerInvariant()]) | Where-Object { $_ -and $_ -ne $sam }) {
+                Write-Report "${sam}: address $address is also an address of $other in org.json."
+                $ok = $false
+            }
+            foreach ($holder in Find-AddressHolder $address) {
+                if ($Existing -and "$($holder.ObjectGUID)" -eq "$($Existing.ObjectGUID)") { continue }
+                $name = Get-Prop $holder 'sAMAccountName'
+                if (-not $name) { $name = $holder.Name }
+                Write-Report "${sam}: address $address belongs to $name ($($holder.DistinguishedName))."
+                $ok = $false
+            }
+        }
+    }
+    if (-not $ok) {
+        Write-Report "${sam}: mail and proxyAddresses were not changed. Fix org.json or the other account."
+        return $null
+    }
+    $proxy = @("SMTP:$Upn") + @($addresses | Select-Object -Skip 1 | ForEach-Object { "smtp:$_" })
+    # A value of another type (x500, sip) is not an email address. Keep it.
+    $proxy += @(Get-Values (Get-Prop $Existing 'proxyAddresses') | Where-Object { $_ -notmatch '^smtp:' })
+    @{ mail = $Upn; proxyAddresses = [string[]]$proxy }
 }
 
 # The group with this exact sAMAccountName, or $null.
@@ -545,6 +649,15 @@ function Sync-User($u) {
             @('displayName', 'displayName'), @('mail', 'mail'))) {
         if (Test-Field $u $pair[0]) { $want[$pair[1]] = $u.($pair[0]) }
     }
+    # Email addresses, for Entra Connect. Only an entry with "aliases".
+    if (Test-Field $u 'aliases') {
+        $want.Remove('mail')
+        $addresses = Get-WantedAddresses $u $upn $existing
+        if ($addresses) {
+            $want.mail = $addresses.mail
+            $want.proxyAddresses = $addresses.proxyAddresses
+        }
+    }
     # The Weave link. Only a person has one. Weave sets employeeID itself
     # for the members it creates in Users/Members.
     if ($u.kind -eq 'person') {
@@ -607,7 +720,14 @@ function Sync-User($u) {
     $clear = @()
     foreach ($k in $want.Keys) {
         $have = $existing.$k
-        if ($null -eq $want[$k]) {
+        if ($want[$k] -is [array]) {
+            # A multi-value attribute: compare as a set, write the whole set.
+            if (-not (Test-SameSet $have $want[$k])) {
+                $replace[$k] = [string[]]$want[$k]
+                $lost = @(Get-Values $have | Where-Object { $want[$k] -notcontains $_ })
+                if ($lost.Count) { Write-Log 'INFO' "$($u.sam): $k loses $($lost -join ', ')" }
+            }
+        } elseif ($null -eq $want[$k]) {
             if ($null -ne $have -and "$have" -ne '') { $clear += $k }
         } elseif ("$have" -cne "$($want[$k])") {
             $replace[$k] = $want[$k]
@@ -1549,6 +1669,7 @@ function Invoke-Build {
     $script:jitActive = Test-JitActive
     $script:removeStanding = Test-RemoveStanding
     Sync-UpnSuffix
+    Initialize-Addresses
 
     Sync-OU $rootDN 'Patchwork Labs inc.'
     foreach ($ou in $data.ous | Sort-Object { $_.path.Split('/').Count }) {

@@ -39,6 +39,25 @@
 # rents on Lambda with secrets/krater-staging-lambda-key.age (Krater's
 # docs/compute/lambda.md); compute.lambda.enable = false turns only that off.
 #
+# Partner compute, and jobs from a team's definition file, turn on in staging
+# once secrets/krater-staging-partner-sites.age exists (Krater's
+# docs/compute/partner.md and definition-files.md). The secret is the sites
+# file, JSON. This repo is public: never name a partner, a site or its code
+# here. To make it:
+#   1. In a Krater checkout: uv run python -m krater.partner.sites new
+#      It prints a site's entry and its agent token. Keep the token in
+#      1Password; only the site's agents get it.
+#   2. nix develop, then
+#      cd secrets && agenix -e krater-staging-partner-sites.age
+#      Write {"sites": [<the entry>]}, with the site's timezone and windows.
+#   3. git add the file, commit and merge.
+# After each edit, check on weft that `systemctl status krater-web` is good. A
+# deploy with an error in the file stops there, but a worker that restarts for
+# another reason reads the bad file, and Krater then takes its jobs as gone.
+# To turn both off, delete the .age file once no partner job runs. After the
+# deploy, run `sudo rm /run/krater/partner-sites.json` on weft: agenix leaves a
+# `symlink = false` file behind. To end one site, give its entry "ended": true.
+#
 # Project secrets (a member's HF_TOKEN for their jobs) need
 # secrets/krater-staging-project-secrets-key.age: one Fernet key per line,
 # newest first. Make one with
@@ -84,6 +103,9 @@ let
   # The secret that signs Stash staging's events to Krater staging. hank loads
   # the same file (../hank/stash.nix).
   stashEventsFile = ../../secrets/stash-krater-events-staging.age;
+  # Partner compute's sites file (see the comment at the top).
+  partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
+  hasPartnerSites = builtins.pathExists partnerSitesFile;
 
   production = import ./krater-production.nix;
   prodEnvFile = ../../secrets/krater-env.age;
@@ -144,7 +166,30 @@ in
         mode = "400";
       };
     })
+    (lib.mkIf hasPartnerSites {
+      # Mounted in Krater's containers, so it belongs to the image's user (uid
+      # 999), and is a real file at a fixed path, not the usual /run/agenix
+      # symlink, whose target changes on each activation. Only root can enter
+      # /run/krater (krater-run-dir, below).
+      krater-staging-partner-sites = {
+        file = partnerSitesFile;
+        path = "/run/krater/partner-sites.json";
+        symlink = false;
+        owner = "999";
+        mode = "400";
+      };
+    })
   ];
+
+  # agenix would make /run/krater 0755 after a reboot, and it stays so until a
+  # Krater unit starts. Make it root's own before agenix writes the sites file.
+  system.activationScripts = lib.mkIf hasPartnerSites {
+    krater-run-dir = {
+      text = "install -d -m 0700 -o root -g root /run/krater";
+      deps = [ "specialfs" ];
+    };
+    agenixInstall.deps = [ "krater-run-dir" ];
+  };
 
   # The units read their env file only when they start, and the file's path
   # never changes, so a new secret alone restarts nothing. Restart them when
@@ -191,7 +236,10 @@ in
         krater-web.restartTriggers = [
           hash
           (builtins.hashFile "sha256" stashEventsFile)
-        ];
+        ]
+        # The same for the partner sites file: a running container keeps the
+        # old one, and krater-web replaces both the portal and the worker.
+        ++ lib.optional hasPartnerSites (builtins.hashFile "sha256" partnerSitesFile);
         krater-worker.restartTriggers = [ hash ];
       }
     ))
@@ -238,6 +286,11 @@ in
       keyFile = config.age.secrets.krater-staging-lambda-key.path;
       sshKeyName = "krater-staging";
     };
+    # Partner compute, once its secret exists. Definition files wait for it
+    # too: they need a provider that runs SIF files.
+    compute.partnerSitesFile =
+      if hasPartnerSites then config.age.secrets.krater-staging-partner-sites.path else null;
+    compute.definitionFiles = hasPartnerSites;
     # A backup is in 1Password (Patchwork Labs, "Krater staging Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-staging-project-secrets-key.path;
 
@@ -263,6 +316,12 @@ in
       # to production Stash. Stash takes them only while Krater's Weave app
       # allows the `stash` scope; until then they wait in stash_archives.
       KRATER_STASH_URL = "https://stash-staging.patchworklabs.org";
+    }
+    // lib.optionalAttrs hasPartnerSites {
+      # SIFs share the 16 volumes above with the jobs' checkpoints and outputs.
+      # Krater stores an image only while the store stays under 30% (4.8 GB),
+      # so images can't use up the volumes of the compute bucket.
+      KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "70";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL names hem by its tailnet name

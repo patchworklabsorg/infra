@@ -55,7 +55,8 @@
 # `webEnvironmentFiles` adds more env files, to the portal only: a secret shared with another app, such as
 # KRATER_STASH_EVENTS_SECRET (hosts/weft/krater.nix).
 # The image runs as a non-root user, so a root-only agenix file can't be mounted in; the env files are root-only
-# (0600 in /run/krater, 0700), like the rest.
+# (0600 in /run/krater, 0700), like the rest. The one secret that is mounted, `compute.partnerSitesFile` (partner
+# compute; portal, migrations and worker), belongs to the image's user, uid 999.
 #
 # Two instances, from ./instance.nix, so staging and production can run on one host:
 #   patchwork.services.krater             staging: names krater-*, /var/lib/krater, ports 3010/3011

@@ -95,6 +95,16 @@ let
 
   baseUrl = "https://${cfg.domain}";
 
+  partnerOn = cfg.compute.enable && cfg.compute.partnerSitesFile != null;
+  # Where the containers see compute.partnerSitesFile.
+  partnerSitesMount = "/run/secrets/partner-sites.json";
+  # What Krater Compute rents from, in Krater's order.
+  computeProviders = [
+    "vast"
+  ]
+  ++ lib.optional cfg.compute.lambda.enable "lambda"
+  ++ lib.optional partnerOn "partner";
+
   # Non-secret settings for the portal, worker and migrations. Krater refuses to start in production
   # with any stub/fake mode, so these are all fixed.
   appEnv = {
@@ -106,8 +116,9 @@ let
     KRATER_WEAVE_MODE = "live";
     KRATER_WEAVE_ISSUER = cfg.weave.issuer;
     KRATER_WEAVE_CLIENT_ID = cfg.weave.clientId;
-    # With Lambda on, the provider list replaces the single-provider switch (Krater refuses both disagreeing).
-    KRATER_COMPUTE_MODE = if cfg.compute.enable && !cfg.compute.lambda.enable then "vast" else "off";
+    # With more than Vast, the provider list replaces the single-provider switch (Krater refuses both disagreeing).
+    KRATER_COMPUTE_MODE =
+      if cfg.compute.enable && computeProviders == [ "vast" ] then "vast" else "off";
     # Live even with compute off: the budget estimator's GPU prices come from a public catalog on GitHub.
     KRATER_PRICING_MODE = "live";
     KRATER_SLACK_MODE = "live";
@@ -128,8 +139,12 @@ let
     KRATER_COMPUTE_LABEL_PREFIX = toString cfg.compute.labelPrefix;
     KRATER_COMPUTE_RUNNER_URL = cfg.compute.runnerUrl;
   }
+  // lib.optionalAttrs (cfg.compute.enable && computeProviders != [ "vast" ]) {
+    KRATER_COMPUTE_PROVIDERS = lib.concatStringsSep "," computeProviders;
+  }
+  // lib.optionalAttrs partnerOn { KRATER_PARTNER_SITES_FILE = partnerSitesMount; }
+  // lib.optionalAttrs cfg.compute.definitionFiles { KRATER_COMPUTE_DEFINITION_FILES = "true"; }
   // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable) {
-    KRATER_COMPUTE_PROVIDERS = "vast,lambda";
     KRATER_LAMBDA_MODE = "live";
     KRATER_LAMBDA_SSH_KEY_NAME = cfg.compute.lambda.sshKeyName;
   }
@@ -150,6 +165,32 @@ let
   envArgs =
     env:
     lib.concatStringsSep " " (lib.mapAttrsToList (k: v: "--env ${lib.escapeShellArg "${k}=${v}"}") env);
+
+  # Every container that reads Krater's settings gets these. `--mount`, not `--volume`: a missing file is an
+  # error, not a new empty directory. A running container keeps the old file when the secret changes, so
+  # `converge` counts its content among the settings (`envsum`).
+  appArgs =
+    envArgs appEnv
+    + lib.optionalString partnerOn " --mount type=bind,source=${cfg.compute.partnerSitesFile},target=${partnerSitesMount},readonly";
+
+  # Run before a release starts. With partner compute it also reads the sites file strictly: a running Krater only
+  # logs an error in it, and treats every job of that site as gone. The journal gets no text from the file, which
+  # Krater's messages may quote.
+  settingsCheck = lib.escapeShellArg (
+    "from krater.config import get_settings; get_settings()"
+    + lib.optionalString partnerOn (
+      "\n"
+      + ''
+        import sys
+        from krater.partner.sites import load
+        try:
+            load(get_settings().partner_sites_file)
+        except Exception as exc:
+            safe = ("can't read the partner sites file", "the partner sites file isn't JSON")
+            why = str(exc) if str(exc).startswith(safe) else "an entry in the partner sites file is wrong"
+            sys.exit(f"{why}. To see all of it, check the file by hand: python -m krater.partner.sites new FILE")''
+    )
+  );
 
   # Writes /run/<prefix>/<name>.env with only the listed keys of the env file, renamed `from` -> `to`.
   writeEnvScript =
@@ -328,7 +369,7 @@ let
       # The serving container's settings: its env file and the module's env. A container started with
       # other settings is replaced even when its image is the same, so a changed secret or option
       # reaches the site (the restart triggers alone would find the image serving and change nothing).
-      envsum=$( { cat ${envDir}/web.env; printf '%s\n' ${lib.escapeShellArg (envArgs appEnv)}; } | sha256sum | cut -d' ' -f1)
+      envsum=$( { cat ${envDir}/web.env; printf '%s\n' ${lib.escapeShellArg appArgs}; ${lib.optionalString partnerOn "cat ${cfg.compute.partnerSitesFile}; "}} | sha256sum | cut -d' ' -f1)
 
       port_of() {
         if [ "$1" = blue ]; then echo ${toString (slotPort "blue")}; else echo ${toString (slotPort "green")}; fi
@@ -382,9 +423,9 @@ let
         --network ${prefix} \
         ${hostArgs} \
         --env-file ${envDir}/app.env \
-        ${envArgs appEnv} \
+        ${appArgs} \
         "$image" \
-        python -c 'from krater.config import get_settings; get_settings()'; then
+        python -c ${settingsCheck}; then
         echo "${prefix}: the settings are not valid (see the error above). Fix ${cfg.environmentFile} or the module options." >&2
         exit 1
       fi
@@ -393,7 +434,7 @@ let
         --network ${prefix} \
         ${hostArgs} \
         --env-file ${envDir}/app.env \
-        ${envArgs appEnv} \
+        ${appArgs} \
         "$image" \
         python -c 'from krater.db import get_engine; get_engine().connect().close()'; do
         sleep 5
@@ -405,7 +446,7 @@ let
         --network ${prefix} \
         ${hostArgs} \
         --env-file ${envDir}/app.env \
-        ${envArgs appEnv} \
+        ${appArgs} \
         "$image" \
         sh -c 'python -c "$1"; s=$?
           if [ "$s" = 3 ]; then echo "The database is at a newer migration than this release; starting without migrating."
@@ -421,7 +462,7 @@ let
         ${hostArgs} \
         --publish "127.0.0.1:$(port_of "$new"):8000" \
         --env-file ${envDir}/web.env \
-        ${envArgs appEnv} \
+        ${appArgs} \
         --label "krater.env=$envsum" \
         --restart unless-stopped \
         --log-driver journald \
@@ -662,6 +703,24 @@ in
           description = "Lambda regions Krater may rent in. Empty: any.";
         };
       };
+      partnerSitesFile = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "/run/krater/partner-sites.json";
+        description = ''
+          Partner compute's sites file (an agenix secret; Krater's docs/compute/partner.md). Mounted read-only in
+          the portal, its settings check and migrations, and the worker. Setting it adds `partner` to
+          KRATER_COMPUTE_PROVIDERS and needs compute.enable. Null turns partner compute off.
+          The image's user, uid 999, must be able to read the file. Give it a fixed path of its own, a real file
+          (`symlink = false`), in a directory that only root can enter, such as ${envDir}. It must exist before Docker
+          starts, because Docker starts the portal's container again after a reboot.
+        '';
+      };
+      definitionFiles = lib.mkEnableOption ''
+        jobs from a team's own Apptainer definition file (KRATER_COMPUTE_DEFINITION_FILES; Krater's
+        docs/compute/definition-files.md). Needs compute.enable and storage.maxVolumes. Only a provider that runs SIF
+        files, such as partner compute, can run such a job
+      '';
     };
 
     extraEnv = lib.mkOption {
@@ -847,6 +906,15 @@ in
               assertion = cfg.compute.enable -> cfg.compute.labelPrefix != null;
               message = "patchwork.services.${optName}.compute.labelPrefix must be set when compute.enable is true";
             }
+            {
+              assertion = cfg.compute.partnerSitesFile != null -> cfg.compute.enable;
+              message = "patchwork.services.${optName}.compute.partnerSitesFile needs compute.enable";
+            }
+            {
+              # Without the store's size, Krater starts no build.
+              assertion = cfg.compute.definitionFiles -> cfg.compute.enable && cfg.storage.maxVolumes > 0;
+              message = "patchwork.services.${optName}.compute.definitionFiles needs compute.enable and storage.maxVolumes";
+            }
           ];
 
         # ── State ───────────────────────────────────────────────────────────────
@@ -1029,9 +1097,9 @@ in
                     --network ${prefix} \
                     ${hostArgs} \
                     --env-file ${envDir}/app.env \
-                    ${envArgs appEnv} \
+                    ${appArgs} \
                     "$image" \
-                    python -c 'from krater.config import get_settings; get_settings()'; then
+                    python -c ${settingsCheck}; then
                     echo "${prefix}: the settings are not valid (see the error above). Fix ${cfg.environmentFile} or the module options." >&2
                     exit 1
                   fi
@@ -1043,7 +1111,7 @@ in
                     --network ${prefix} \
                     ${hostArgs} \
                     --env-file ${envDir}/app.env \
-                    ${envArgs appEnv} \
+                    ${appArgs} \
                     "$image" \
                     python -c 'from krater.db import get_engine; get_engine().connect().close()'; do
                     sleep 5
@@ -1054,7 +1122,7 @@ in
                     --network ${prefix} \
                     ${hostArgs} \
                     --env-file ${envDir}/app.env \
-                    ${envArgs appEnv} \
+                    ${appArgs} \
                     "$image" \
                     sh -c 'python -c "$1"; s=$?
                       if [ "$s" = 3 ]; then echo "The database is at a newer migration than this release; starting without migrating."
@@ -1070,7 +1138,7 @@ in
                   ${hostArgs} \
                   --publish 127.0.0.1:${toString cfg.port}:8000 \
                   --env-file ${envDir}/web.env \
-                  ${envArgs appEnv} \
+                  ${appArgs} \
                   --restart no \
                   "$(cat ${envDir}/image)"
               '';
@@ -1101,7 +1169,7 @@ in
               --network ${prefix} \
               ${hostArgs} \
               --env-file ${envDir}/worker.env \
-              ${envArgs appEnv} \
+              ${appArgs} \
               --restart no \
               "$(cat ${envDir}/image)" \
               procrastinate --app=krater.worker.app.app worker --concurrency=2

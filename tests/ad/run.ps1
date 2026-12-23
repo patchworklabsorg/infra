@@ -156,13 +156,13 @@ if ($r.Errors) { Write-Host $r.Output }
 Check 'UPN suffix added' ((Get-ADForest).UPNSuffixes -contains 'patchworklabs.org')
 Check 'OU hackathon.help exists' ([bool](Get-ADOrganizationalUnit -Filter "distinguishedName -eq 'OU=hackathon.help,OU=Sponsored-Projects,OU=Users,$new'"))
 Check 'OU Users/Members exists' ([bool](Get-ADOrganizationalUnit -Filter "distinguishedName -eq 'OU=Members,OU=Users,$new'"))
-$adam = U 'adam.sidwa'
-Check 'adam.sidwa created disabled in Staff' ($adam -and -not $adam.Enabled -and $adam.DistinguishedName -eq "CN=Adam Sidwa,OU=Staff,OU=Users,$new")
-Check 'adam.sidwa attributes' ($adam.division -eq 'Programs' -and $adam.department -eq 'Project Ganymede' -and
+$adam = U 'sidwaa'
+Check 'sidwaa created disabled in Staff' ($adam -and -not $adam.Enabled -and $adam.DistinguishedName -eq "CN=Adam Sidwa,OU=Staff,OU=Users,$new")
+Check 'sidwaa attributes' ($adam.division -eq 'Programs' -and $adam.department -eq 'Project Ganymede' -and
     $adam.company -eq 'Patchwork Labs inc.' -and $adam.userPrincipalName -eq 'sidwaa@patchworklabs.org')
-Check 'adam.sidwa created with mail and proxyAddresses: the old login is an alias' ($adam.mail -eq 'sidwaa@patchworklabs.org' -and
-    (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
-Check 'adam.sidwa manager is mayonej' ($adam.manager -eq (U 'mayonej').DistinguishedName)
+Check 'sidwaa created with mail and proxyAddresses: the old login is an alias' ($adam.mail -eq 'sidwaa@patchworklabs.org' -and
+    (Proxies 'sidwaa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
+Check 'sidwaa manager is mayonej' ($adam.manager -eq (U 'mayonej').DistinguishedName)
 Check 'klukask has no manager' ($null -eq (U 'klukask').manager)
 $j = U 'mayonej'
 Check 'mayonej updated in place' ($j.title -eq 'Founder & Director of Programs' -and $j.DistinguishedName -eq "CN=Jasper Mayone,$board")
@@ -379,11 +379,11 @@ Check 'a member with a new sam: reported, not changed, not added to groups' ($r.
 # newstaff stays in Users/Members. Build ignores it from now on.
 
 # A member that became staff still has Weave as its owner: reported.
-(Find-Fake 'adam.sidwa').Owner = 'PATCHWORK\svc-weave-ldap'
+(Find-Fake 'sidwaa').Owner = 'PATCHWORK\svc-weave-ldap'
 $r = Converge Build
 Check 'a managed account owned by svc-weave-ldap is reported' ($r.Errors -eq 0 -and $r.Changes -eq 0 -and
-    $r.Output -match 'REPORT\s+adam.sidwa is owned by PATCHWORK\\svc-weave-ldap')
-(Find-Fake 'adam.sidwa').Owner = $null
+    $r.Output -match 'REPORT\s+sidwaa is owned by PATCHWORK\\svc-weave-ldap')
+(Find-Fake 'sidwaa').Owner = $null
 
 # Drift: a changed PSO, an extra subject and an unknown PSO.
 Set-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff' -MinPasswordLength 8
@@ -424,7 +424,7 @@ $r = Converge Migrate
 Check 'Migrate has no errors' ($r.Errors -eq 0)
 if ($r.Errors) { Write-Host $r.Output }
 Check 'mayonej moved to Staff and still protected' ((U 'mayonej').DistinguishedName -eq "CN=Jasper Mayone,OU=Staff,OU=Users,$new" -and (U 'mayonej').ProtectedFromAccidentalDeletion)
-Check 'adam.sidwa manager follows the move' ((U 'adam.sidwa').manager -eq (U 'mayonej').DistinguishedName)
+Check 'sidwaa manager follows the move' ((U 'sidwaa').manager -eq (U 'mayonej').DistinguishedName)
 Check 'adm_mayonej moved to Admin-Accounts/Tier0' ((U 'adm_mayonej').DistinguishedName -eq "CN=Jasper Mayone (Admin),OU=Tier0,OU=Admin-Accounts,$new")
 Check 'klukask moved to Board-Only' ((U 'klukask').DistinguishedName -eq "CN=Kieran Klukas,OU=Board-Only,OU=Users,$new")
 Check 'svc-ansible moved to Admin-Accounts/Tier0' ((U 'svc-ansible').DistinguishedName -eq "CN=svc-ansible,OU=Tier0,OU=Admin-Accounts,$new")
@@ -722,10 +722,10 @@ Check 'addresses: a case-only change (SMTP: on the wrong address) is one change'
     (Proxies 'mayonej') -ceq $jasperProxies -and $r.Output -notmatch 'proxyAddresses loses')
 
 # An empty list: only the primary address.
-$noAlias = New-OrgJson { param($o) ($o.users | Where-Object { $_.sam -eq 'adam.sidwa' }).aliases = @() }
+$noAlias = New-OrgJson { param($o) ($o.users | Where-Object { $_.sam -eq 'sidwaa' }).aliases = @() }
 $r = Converge Build -DataFile $noAlias
 Check 'addresses: an empty aliases list leaves only the primary address' ($r.Errors -eq 0 -and $r.Changes -eq 1 -and
-    (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org' -and (U 'adam.sidwa').mail -eq 'sidwaa@patchworklabs.org')
+    (Proxies 'sidwaa') -ceq 'SMTP:sidwaa@patchworklabs.org' -and (U 'sidwaa').mail -eq 'sidwaa@patchworklabs.org')
 Converge Build | Out-Null
 
 # Two users in org.json with one address: an alias that is an alias of
@@ -746,13 +746,13 @@ $r = Converge Build -DataFile $shared
 Check 'shared address in org.json: both users reported' ($r.Errors -eq 0 -and
     $r.Output -match 'REPORT\s+petrarcad: address jsp@patchworklabs.org is also an address of mayonej in org.json' -and
     $r.Output -match 'REPORT\s+mayonej: address jsp@patchworklabs.org is also an address of petrarcad in org.json' -and
-    $r.Output -match 'REPORT\s+klukask: address sidwaa@patchworklabs.org is also an address of adam.sidwa in org.json' -and
-    $r.Output -match 'REPORT\s+adam.sidwa: address sidwaa@patchworklabs.org is also an address of klukask in org.json' -and
+    $r.Output -match 'REPORT\s+klukask: address sidwaa@patchworklabs.org is also an address of sidwaa in org.json' -and
+    $r.Output -match 'REPORT\s+sidwaa: address sidwaa@patchworklabs.org is also an address of klukask in org.json' -and
     $r.Output -match 'REPORT\s+petrarcad: address dom@patchworklabs.org is also an address of svc-service in org.json' -and
     @([regex]::Matches($r.Output, 'REPORT\s+\S+: No attribute was changed for this user')).Count -eq 4)
 Check 'shared address in org.json: no attribute changes for those users, also not the title' ($r.Changes -eq 1 -and (U 'klukask').title -eq 'Treasurer & Secretary' -and
     (Proxies 'mayonej') -ceq $jasperProxies -and (Proxies 'petrarcad') -notmatch 'jsp' -and (Proxies 'klukask') -notmatch 'sidwaa' -and
-    (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
+    (Proxies 'sidwaa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
 Set-ADUser -Identity 'svc-service' -Clear mail
 Converge Build | Out-Null
 
@@ -780,7 +780,7 @@ $bad = New-OrgJson { param($o)
     ($o.users | Where-Object { $_.sam -eq 'petrarcad' }) | Add-Member -NotePropertyName mail -NotePropertyValue 'dominic@patchworklabs.org'
     ($o.users | Where-Object { $_.sam -eq 'cj' }) | Add-Member -NotePropertyName aliases -NotePropertyValue @('cj.organizer')
     ($o.users | Where-Object { $_.sam -eq 'svc-weave-ldap' }) | Add-Member -NotePropertyName aliases -NotePropertyValue @('weave')
-    ($o.users | Where-Object { $_.sam -eq 'adam.sidwa' }).aliases = $null
+    ($o.users | Where-Object { $_.sam -eq 'sidwaa' }).aliases = $null
 }
 $before = Get-FakeADState
 $r = Converge Build -DataFile $bad
@@ -790,7 +790,7 @@ Check 'bad aliases: reported, nothing changed' ((Get-FakeADState) -eq $before -a
     $r.Output -match 'REPORT\s+petrarcad: "aliases" sets mail to the UPN, so remove "mail"' -and
     $r.Output -match 'REPORT\s+cj: "aliases" is only for a person with a patchworklabs.org UPN' -and
     $r.Output -match 'REPORT\s+svc-weave-ldap: "aliases" is only for a person with a patchworklabs.org UPN' -and
-    $r.Output -match 'REPORT\s+adam.sidwa: "aliases" must be a list')
+    $r.Output -match 'REPORT\s+sidwaa: "aliases" must be a list')
 
 # The first run of the move: the old UPN is still there, and another object
 # holds one address. The UPN must not move without mail and proxyAddresses,
@@ -816,7 +816,7 @@ Check 'first run with the new primary address held by a group: the UPN does not 
     $r.Output -match 'REPORT\s+klukask: address klukask@patchworklabs.org belongs to old-list' -and
     (U 'klukask').userPrincipalName -eq 'kieran@patchworklabs.org' -and $null -eq (U 'klukask').proxyAddresses)
 Check 'a new user with a held alias is not made' ($r.Output -match 'REPORT\s+petrarcad: address dom@patchworklabs.org belongs to old-list' -and -not (U 'petrarcad') -and
-    (U 'adam.sidwa').userPrincipalName -eq 'sidwaa@patchworklabs.org')
+    (U 'sidwaa').userPrincipalName -eq 'sidwaa@patchworklabs.org')
 $contact.Attrs.Clear(); $list.Attrs.Clear()
 $r = Converge Build
 Check 'addresses free: the UPN, mail and proxyAddresses move in one run' ($r.Errors -eq 0 -and (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and
@@ -835,6 +835,28 @@ $r = Converge Build -DataFile $suspended
 Check 'a suspended person with aliases is disabled, leaves the groups and keeps the addresses in AD' ($r.Errors -eq 0 -and -not (U 'klukask').Enabled -and
     -not ((MembersOf 'board') -contains 'klukask') -and (Proxies 'klukask') -ceq $kProxies -and $kProxies -match 'smtp:kieran@' -and
     $r.Output -notmatch 'REPORT\s+klukask: [^\n]*(aliases|attribute)')
+
+# The sam of Adam Sidwa changes from adam.sidwa to sidwaa. converge.ps1 does
+# not rename a user: an admin does it by hand before Build. If Build runs
+# first, it must not make a second account for him.
+New-BaseDirectory
+Add-FakeObject "CN=Jasper Mayone,CN=Users,$dom" 'user' @{ Sam = 'mayonej' } | Out-Null
+Add-FakeObject "CN=Jasper Mayone (Admin),CN=Users,$dom" 'user' @{ Sam = 'adm_mayonej' } | Out-Null
+$oldAdam = Add-FakeObject "CN=Adam Sidwa,CN=Users,$dom" 'user' @{ Sam = 'adam.sidwa' }
+Set-Attrs $oldAdam @{ userPrincipalName = 'adam.sidwa@patchworklabs.org'; employeeID = 'PWL8724F96B89' }
+$r = Converge Build
+Check 'sam not renamed yet: no second account for Adam Sidwa, reported' ($r.Errors -eq 0 -and -not (U 'sidwaa') -and
+    @(Get-ADUser -Filter "objectClass -eq 'user'" | Where-Object { $_.Name -like 'Adam Sidwa*' }).Count -eq 1 -and
+    $r.Output -match 'REPORT\s+sidwaa: address adam.sidwa@patchworklabs.org belongs to adam.sidwa' -and
+    $r.Output -match 'REPORT\s+sidwaa: No attribute was changed for this user' -and
+    (U 'adam.sidwa').userPrincipalName -eq 'adam.sidwa@patchworklabs.org')
+# The rename by hand: Set-ADUser adam.sidwa -SamAccountName sidwaa.
+$oldAdam.Sam = 'sidwaa'
+$r = Converge Build
+Check 'sam renamed by hand: the same account converges and gets its groups' ($r.Errors -eq 0 -and (U 'sidwaa').SID -eq $oldAdam.Sid -and
+    (U 'sidwaa').DistinguishedName -eq "CN=Adam Sidwa,CN=Users,$dom" -and (U 'sidwaa').userPrincipalName -eq 'sidwaa@patchworklabs.org' -and
+    (Proxies 'sidwaa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org' -and
+    (MembersOf 'weft-admins') -contains 'sidwaa' -and (MembersOf 'ganymede-admins') -contains 'sidwaa' -and -not (U 'adam.sidwa'))
 
 Remove-Item -Recurse -Force $logDir
 if ($script:failed) { Write-Host "$script:failed checks failed"; exit 1 }

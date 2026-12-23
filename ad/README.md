@@ -27,7 +27,7 @@ The `patchwork.internal` directory, built around the Patchwork business units. T
 
 ```mermaid
 flowchart LR
-  user["adam.sidwa"] --> role["ganymede-admins (global)"]
+  user["sidwaa"] --> role["ganymede-admins (global)"]
   infra["mayonej (mayonej@patchworklabs.org)"] --> infragrp["infra (global)"]
   infragrp --> lnx["lnx-warp-admins (domain local)"]
   lnx --> perm["sudo on warp"]
@@ -97,7 +97,7 @@ Add an entry to `users` in `org.json`, and add the person to their role groups:
 { "sam": "examples", "upn": "sam", "kind": "person", "ou": "Users/Staff",
   "givenName": "Sam", "surname": "Example",
   "division": "Programs", "department": "Project Ganymede",
-  "title": "Volunteer", "manager": "adam.sidwa", "weaveId": "PWL5A1B2C3D4" }
+  "title": "Volunteer", "manager": "sidwaa", "weaveId": "PWL5A1B2C3D4" }
 ```
 
 This person logs in as `sam@patchworklabs.org`. Leave out `upn` when it is the same as `sam`. For a person who gets Microsoft 365 mail, use the last name and the first initial, and add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`.
@@ -115,7 +115,7 @@ Patchwork moves its `patchworklabs.org` mail from Google Workspace to Microsoft 
 | `mayonej` | `mayonej@patchworklabs.org` | `jasper`, `jasper.mayone`, `jsp` |
 | `klukask` | `klukask@patchworklabs.org` | `kieran`, `kieran.klukas`, `krn`, `kieran.kluklas` |
 | `petrarcad` | `petrarcad@patchworklabs.org` | `dominic`, `dominic.petrarca`, `dom` |
-| `adam.sidwa` | `sidwaa@patchworklabs.org` | `adam.sidwa` |
+| `sidwaa` | `sidwaa@patchworklabs.org` | `adam.sidwa` |
 
 `kieran.kluklas` has a spelling error. It is an address in Google, so it stays: each address that worked in Google must continue to work.
 
@@ -140,7 +140,30 @@ Rules:
 - `aliases` is only for a person with a `patchworklabs.org` UPN. HackBoston and hackathon.help keep their mail on Google and must not sync to Microsoft 365. Service accounts and admin accounts get no address. `aliases` on a disabled account has no effect.
 - `nix flake check` refuses an alias that is not a lower case local part, `aliases` together with `mail`, `aliases` on an account of another domain, an address on two users, and an address that is also a Workspace group address in `terraform/workspace/main.tf`.
 
-The old login of a person stays as an alias, so mail to it arrives. It is not a login after the change. The sAMAccountName does not change: SSH to a lab host (`ssh mayonej@weft`), `sudo` and `PATCHWORK\mayonej` work as before. The VPN and each other login that uses the UPN need the new UPN.
+The old login of a person stays as an alias, so mail to it arrives. It is not a login after the change. The sAMAccountName of `mayonej`, `klukask` and `petrarcad` does not change: SSH to a lab host (`ssh mayonej@weft`), `sudo` and `PATCHWORK\mayonej` work as before. The VPN and each other login that uses the UPN need the new UPN.
+
+### Rename of adam.sidwa to sidwaa
+
+The account of Adam Sidwa gets a new sAMAccountName, `sidwaa`, so that it follows the same rule as the others. `converge.ps1` finds a user by `sam`, and it does not rename a user. Rename the account by hand, on loom as `adm_mayonej`, before the first Build with this `org.json`:
+
+```powershell
+Set-ADUser adam.sidwa -SamAccountName sidwaa
+```
+
+The object, its SID, its DN (`CN=Adam Sidwa`), its password, its SSH keys and its group memberships stay. Weave finds the account by `employeeID`, so Weave sign-in does not change.
+
+If Build runs before the rename, it makes no second account: it reports that `adam.sidwa` holds the address `adam.sidwa@patchworklabs.org`. But it removes `adam.sidwa` from `ganymede-admins`, `weft-admins` and `all-staff`, because that name is not a member in `org.json`. He then cannot log in to weft, and `PSO-Staff` does not apply to him. Rename the account and run Build again to put the memberships back.
+
+On weft, the login name becomes `sidwaa` (`ssh sidwaa@weft`). The uid and the groups come from the SID, so they do not change. The home directory comes from the name (`fallback_homedir = /home/%u`), so it changes from `/home/adam.sidwa` to `/home/sidwaa`. The first login as `sidwaa` makes a new, empty `/home/sidwaa`, and the old files stay in `/home/adam.sidwa`. Move the directory before that login, as root on weft, while he is logged out:
+
+```sh
+sss_cache -E                          # forget the old name
+mv /home/adam.sidwa /home/sidwaa      # same uid, so no chown
+```
+
+Paths in his own files that name `/home/adam.sidwa` (shell profiles, Docker or editor config) need a change by him, or a link: `ln -s /home/sidwaa /home/adam.sidwa`.
+
+To go back: `Set-ADUser sidwaa -SamAccountName adam.sidwa` on loom, `mv /home/sidwaa /home/adam.sidwa` and `sss_cache -E` on weft, then revert `org.json` and run Build.
 
 ## Password policy
 

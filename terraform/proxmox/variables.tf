@@ -134,7 +134,7 @@ variable "windows_iso_file_id" {
 }
 
 variable "spool" {
-  description = "The Tier 0 jump host spool (Windows Server 2025), VMID 359 at 10.90.3.59. The memory matches the live VM (8 GiB)."
+  description = "The Tier 0 jump host spool (Windows Server 2025), VMID 359 at 10.90.3.59. The memory matches the live VM (4 GiB; pve01 has no room for more until it gets RAM, 2026-12-23)."
   type = object({
     vmid      = number
     memory_mb = number
@@ -145,7 +145,7 @@ variable "spool" {
 
   default = {
     vmid      = 359
-    memory_mb = 8192
+    memory_mb = 4096
     cores     = 2
     disk_gb   = 60
     ip        = "10.90.3.59"

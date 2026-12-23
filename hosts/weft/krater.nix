@@ -404,7 +404,8 @@ in
     # At most 250 volumes of 1 GB: room for a few projects' whole default
     # storage quota (50 GB) of checkpoints and outputs, plus gallery images. It
     # was 50, and one project filled it (2026-12). weft's root filesystem must
-    # keep that much free (`df -h /`): grow the disk before this number.
+    # hold both stores at their limits and 100 GB for the rest (`df -h /`):
+    # grow the disk before either number.
     storage.maxVolumes = 250;
 
     # Compute rents on Vast with production's own key, not staging's. The

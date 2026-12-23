@@ -435,8 +435,8 @@ pkgs.runCommand "krater-weft" { } ''
   absent 'krater-prod' "$converge"
   absent "--add-host" ${svc.krater-storage.serviceConfig.ExecStart}
 
-  grep -F -- '--env VOLUME_MAX=16' ${svc.krater-storage.serviceConfig.ExecStart}
-  grep -F -- '--env VOLUME_MAX=50' ${pvc.krater-prod-storage.serviceConfig.ExecStart}
+  grep -F -- '--env VOLUME_MAX=150 ' ${svc.krater-storage.serviceConfig.ExecStart}
+  grep -F -- '--env VOLUME_MAX=250 ' ${pvc.krater-prod-storage.serviceConfig.ExecStart}
   grep -F 'docker builder prune -f --filter until=168h' ${svc.krater-build.serviceConfig.ExecStart}
 
   # Loopback only: nginx is the way in.

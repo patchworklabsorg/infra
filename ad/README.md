@@ -447,33 +447,52 @@ Do these by hand, in order. Use `-WhatIf` first each time.
 
 ### Turn on AD in production Weave
 
-Do not merge the change that turns AD on until every step of the staging test plan has passed (weave repo, `docs/ACTIVE_DIRECTORY.md`).
+A merge in this repo changes nothing on alastor. alastor changes when the `patchwork-infra` lock on `main` of `jaspermayone/infra` moves: somebody deploys, or alastor upgrades itself at 04:00. So the merge of that lock change is the approval of the deploy.
 
-A merge changes nothing on alastor. alastor changes when `patchwork-infra` in `jaspermayone/infra` has a new revision and alastor is deployed. alastor also upgrades itself from the `main` branch of that repo each night, so a merged lock change is a deploy.
+**It is also the approval of the automatic links.** After the deploy, Weave links a person who is not a Weave admin, and who has an `employeeID` in AD, at their next sign-in or when they open `/password`. No command is necessary, and nothing stops it. Weave links an admin (admin, superadmin or owner) only through `active_directory:link_user`.
 
-**What the deploy does by itself.** After the deploy, Weave links a person who is not a Weave admin, and who has an `employeeID` in AD, at their next sign-in or when they open `/password`. Nobody has to run a command for that. Weave links an admin (admin, superadmin or owner) only through `active_directory:link_user`.
+alastor has little free memory. Each `bin/rails` command starts one more copy of Weave (about 300 MB). Run one at a time, and wait until it ends. Do not start a second one when the first is slow.
 
-alastor has little free memory. Each `bin/rails` command starts one more copy of Weave (about 300 MB). Run one at a time, and wait until it ends.
+Before the lock change:
 
-1. Update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute.
-2. On alastor, remove the old copy of the password that staging used: `sudo rm -r /run/weave-staging-ad`. A reboot removes it too. Then run `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`.
-3. Make sure that each admin can sign in without a password first: a passkey, or an email link and the second factor.
-4. Link one person. Start without `CONFIRM`: it shows the AD account and changes nothing. Compare the DN and the `objectGUID` with `Get-ADUser -LDAPFilter '(employeeID=<id>)' -Properties employeeID`.
+1. Every step of the staging test plan has passed (weave repo, `docs/ACTIVE_DIRECTORY.md`).
+2. Find who Weave will link by itself. On loom: `Get-ADUser -LDAPFilter '(employeeID=*)' -Properties employeeID | Select-Object SamAccountName, Enabled, employeeID`. Look up the role of each person at `https://weave.patchworklabs.org/admin/users`. Get a yes for the links of those who are not admins.
+3. Each production admin has a passkey, or an email link that works and a second factor. When AD is on and Weave cannot use it, the password sign-in of every admin stops, linked or not. Check the same for each admin on staging that a test linked to AD: their staging password no longer works.
+4. Set a new `svc-weave-ldap` password, because staging has had the old one. Do steps 2 to 4 of "Start Weave on AD" above, without `Enable-ADAccount`. Commit the new `weave-ldap.age` before the lock change. From that moment AD sign-in on staging stops.
+
+Then:
+
+5. Update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute.
+6. On alastor: `sudo rm -r /run/weave-staging-ad`. It holds the old password. A reboot removes it too.
+7. On alastor: `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`. This checks the settings only. It does not connect to a DC.
+8. Show the AD account of one person. This changes nothing. It is also the first real test of the network, the certificate and the service account.
 
    ```sh
    docker exec -e P_ID=<id> weave-web bin/rails active_directory:link_user
-   docker exec -e P_ID=<id> -e CONFIRM=1 weave-web bin/rails active_directory:link_user
    ```
 
-5. That person signs in with an email link or a passkey, opens `/password` in the next 15 minutes, and sets a password under "Forgot your password?". Then they sign out, and sign in with the new password.
-6. Link the others in the same way, one at a time.
-7. A disabled AD account can get its password in step 5, but cannot sign in with it. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
+   Compare the DN and the `objectGUID` with AD. `Get-ADUser` shows the GUID in another byte order, so print it in the order that Weave uses:
+
+   ```powershell
+   $u = Get-ADUser -LDAPFilter '(employeeID=<id>)'
+   $u.DistinguishedName; -join ($u.ObjectGUID.ToByteArray() | ForEach-Object { $_.ToString('x2') })
+   ```
+
+9. Link that person: the same command with `-e CONFIRM=1`.
+10. That person signs in with an email link or a passkey, opens `/password` in the next 15 minutes, and sets a password under "Forgot your password?". Then they sign out, and sign in with the new password.
+11. Link the other admins in the same way, one at a time.
+12. A disabled AD account can get its password in step 10, but cannot sign in with it. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
 
 `mayonej` cannot use "Forgot your password?" while the account has `adminCount=1` (see "What Weave cannot reach"). It must use the form that asks for the current password.
 
 ### Roll back AD in production Weave
 
-Set `AD_ENABLED` to `"false"` for production in `hosts/alastor/weave.nix` and deploy alastor again. Keep the rest of the block. Or, for a fault in the deploy, go back to the previous NixOS generation.
+When both DCs are down, a roll-back is not necessary. Only password sign-in stops, also for admins who are not linked. Email links and passkeys work.
+
+1. Set `AD_ENABLED` to `"false"` in `hosts/alastor/weave.nix`, and keep the rest of the block. In the same commit, change `AD_ENABLED=true` to `AD_ENABLED=false` in `tests/weave-alastor.nix`, or the check fails.
+2. Merge it, update `patchwork-infra` in `jaspermayone/infra`, merge that too, and deploy alastor.
+
+The previous NixOS generation is a stopgap only. At 04:00 alastor builds `main` again, and AD is on again, unless step 2 is done. The previous generation also turns AD on again on staging and mounts the password there. That password is the old one, which no longer works after the rotation.
 
 The link replaced the local Weave password of each linked person with a random value. The roll-back does not bring the old password back:
 
@@ -484,8 +503,6 @@ The link replaced the local Weave password of each linked person with a random v
 | Not linked | No change. |
 
 The AD password stays as the person set it. VPN, SSH and Entra keep using it. The link (`directory_linked_at`, `directory_object_guid`) stays in the database. When AD is on again, the AD password works again. To remove the link of one person, set both columns to `NULL` in the audited Weave console.
-
-When both DCs are down, a roll-back is not necessary: only password sign-in stops, for admins who are not linked too. Email links and passkeys work.
 
 ## Later
 

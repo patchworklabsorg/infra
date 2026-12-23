@@ -447,18 +447,18 @@ Do these by hand, in order. Use `-WhatIf` first each time.
 
 ### Turn on AD in production Weave
 
-A merge in this repo changes nothing on alastor. alastor changes when the `patchwork-infra` lock on `main` of `jaspermayone/infra` moves: somebody deploys, or alastor upgrades itself at 04:00. So the merge of that lock change is the approval of the deploy.
+**The merge in this repo is the approval.** It changes nothing on alastor at that moment. But from then on, the next `patchwork-infra` lock change in `jaspermayone/infra` turns AD on, also when somebody makes it for another reason. alastor then gets it from a deploy, or upgrades itself at 04:00. So finish "Before the merge" first.
 
 **It is also the approval of the automatic links.** After the deploy, Weave links a person who is not a Weave admin, and who has an `employeeID` in AD, at their next sign-in or when they open `/password`. No command is necessary, and nothing stops it. Weave links an admin (admin, superadmin or owner) only through `active_directory:link_user`.
 
 alastor has little free memory. Each `bin/rails` command starts one more copy of Weave (about 300 MB). Run one at a time, and wait until it ends. Do not start a second one when the first is slow.
 
-Before the lock change:
+Before the merge:
 
 1. Every step of the staging test plan has passed (weave repo, `docs/ACTIVE_DIRECTORY.md`).
-2. Find who Weave will link by itself. On loom: `Get-ADUser -LDAPFilter '(employeeID=*)' -Properties employeeID | Select-Object SamAccountName, Enabled, employeeID`. Look up the role of each person at `https://weave.patchworklabs.org/admin/users`. Get a yes for the links of those who are not admins.
+2. Find who Weave will link by itself. On loom: `Get-ADUser -LDAPFilter '(employeeID=*)' -Properties employeeID | Select-Object SamAccountName, Enabled, employeeID`. Look up the role of each person at `https://weave.patchworklabs.org/admin/users`. Get a yes for the links of those who are not admins. If one answer is no, do not merge.
 3. Each production admin has a passkey, or an email link that works and a second factor. When AD is on and Weave cannot use it, the password sign-in of every admin stops, linked or not. Check the same for each admin on staging that a test linked to AD: their staging password no longer works.
-4. Set a new `svc-weave-ldap` password, because staging has had the old one. Do steps 2 to 4 of "Start Weave on AD" above, without `Enable-ADAccount`. Commit the new `weave-ldap.age` before the lock change. From that moment AD sign-in on staging stops.
+4. Set a new `svc-weave-ldap` password, because staging has had the old one. Do steps 2 to 4 of "Start Weave on AD" above, without `Enable-ADAccount`. AD sign-in on staging stops when AD has the new password. Put the new `weave-ldap.age` in the pull request that turns AD on. If it is not there, production gets the old password. If it is on `main` before that pull request, staging gets the new one.
 
 Then:
 
@@ -481,11 +481,13 @@ Then:
 9. Link that person: the same command with `-e CONFIRM=1`.
 10. That person signs in with an email link or a passkey, opens `/password` in the next 15 minutes, and sets a password under "Forgot your password?". Then they sign out, and sign in with the new password.
 11. Link the other admins in the same way, one at a time.
-12. A disabled AD account can get its password in step 10, but cannot sign in with it. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
+12. A disabled AD account can get its password in step 10, but cannot sign in with it. Read `PasswordLastSet`: it must have the time of step 10. If it is empty, the account must still change its password at the next logon. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
 
 `mayonej` cannot use "Forgot your password?" while the account has `adminCount=1` (see "What Weave cannot reach"). It must use the form that asks for the current password.
 
 ### Roll back AD in production Weave
+
+If the reason is a security fault in Weave or alastor, first run `Disable-ADAccount svc-weave-ldap` on loom. The roll-back leaves the password on alastor. Set a new one before AD is on again.
 
 When both DCs are down, a roll-back is not necessary. Only password sign-in stops, also for admins who are not linked. Email links and passkeys work.
 

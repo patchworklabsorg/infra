@@ -18,7 +18,8 @@ The `patchwork.internal` directory, built around the Patchwork business units. T
 - **Exception: `vpn-users`.** This domain local group in `Groups/Resources` holds people directly, because no role group fits yet (`"allowUserMembers": true`). The NPS policy on shuttle for the IKEv2 VPN checks it. Only person accounts can be members: `nix flake check` refuses an admin account, because Protected Users cannot use MS-CHAPv2.
 - **Tier 0.** `adm_mayonej` (in `Admin-Accounts`) is the only person with Domain Admins, through `tier0-admins`. Daily accounts get no admin rights. `svc-ansible` stays in Domain Admins, because Ansible manages the DCs.
 - **Break-glass.** The built-in `Administrator` (RID 500) is disabled, because `builtinAdministrator.enabled` is `false`. The script finds it by SID, so a rename does not hide it. It disables the account only while an admin account in `org.json` is enabled and is in Domain Admins (direct or nested). Otherwise it reports this and keeps the account enabled. It removes the account from the groups in `builtinAdministrator.removeFrom` (Enterprise Admins, Schema Admins). Nobody knows its password: `ansible-playbook ad.yml -t administrator-random` sets a discarded random one. Any Domain Admin path can reset it and enable the account. DSRM on each DC (LAPS-DSRM) is the last resort. `ansible-playbook ad.yml -t breakglass-alert` writes an event (source `Patchwork-Alert`) to the Application log of each DC when the account is used. Mail is off by default. To read the events, see "Alerts" in [`../ansible/README.md`](../ansible/README.md). See [`TIERING.md`](TIERING.md) section 4.
-- **Login names.** `sam` is the sAMAccountName, the internal username. It does not change. People log in with their UPN, `<upn>@patchworklabs.org`. `upn` is the part before the @. If you leave it out, it is the same as `sam`. The script adds the UPN suffix to the forest. Admin accounts keep `<sam>@patchwork.internal`.
+- **Login names.** `sam` is the sAMAccountName, the internal username. It does not change. People log in with their UPN, `<upn>@patchworklabs.org`. `upn` is the part before the @. If you leave it out, it is the same as `sam`. The rule for a person is the last name and the first initial (`mayonej`), the same in AD and in Microsoft 365.
+- **Email addresses.** The UPN is also the primary email address. `aliases` lists the other addresses of a person. The script writes them to `mail` and `proxyAddresses`, and Microsoft Entra Connect syncs them to Microsoft 365. See "Email addresses" below. The script adds the UPN suffix to the forest. Admin accounts keep `<sam>@patchwork.internal`.
 - **Match on both.** The script finds each user by `sam` first, then by UPN. If the two find different accounts, it reports this and changes nothing for that user. It never makes a second account for a person who already has one.
 - **Community members belong to Weave.** Weave creates them in `Users/Members` with `svc-weave-ldap`. `converge.ps1` never changes anything in that OU, or the members of `ganymede-users`.
 - **AD holds the only password.** Weave checks a password with an LDAPS bind as the person, and writes a new password to AD with `svc-weave-ldap`. See "Weave" below.
@@ -26,8 +27,8 @@ The `patchwork.internal` directory, built around the Patchwork business units. T
 
 ```mermaid
 flowchart LR
-  user["adam.sidwa"] --> role["ganymede-admins (global)"]
-  infra["mayonej (jasper@patchworklabs.org)"] --> infragrp["infra (global)"]
+  user["sidwaa"] --> role["ganymede-admins (global)"]
+  infra["mayonej (mayonej@patchworklabs.org)"] --> infragrp["infra (global)"]
   infragrp --> lnx["lnx-warp-admins (domain local)"]
   lnx --> perm["sudo on warp"]
   adm["adm_mayonej"] --> t0["tier0-admins"] --> da["Domain Admins"]
@@ -37,10 +38,10 @@ These accounts existed before `org.json`. They keep their sAMAccountNames:
 
 | `sam` | UPN | Kind |
 |---|---|---|
-| `mayonej` | `jasper@patchworklabs.org` | Daily account of Jasper Mayone |
+| `mayonej` | `mayonej@patchworklabs.org` | Daily account of Jasper Mayone |
 | `adm_mayonej` | `adm_mayonej@patchwork.internal` | Tier 0 account of Jasper Mayone |
-| `klukask` | `kieran@patchworklabs.org` | Kieran Klukas |
-| `petrarcad` | `dominic@patchworklabs.org` | Dominic Petrarca |
+| `klukask` | `klukask@patchworklabs.org` | Kieran Klukas |
+| `petrarcad` | `petrarcad@patchworklabs.org` | Dominic Petrarca |
 | `svc-ansible`, `svc-lnx-join`, `svc-dhcp-dns`, `svc-pve-ldap` | not managed | Service accounts. The script does not create them. |
 | `svc-weave-ldap` | none | Weave service account. The script creates it disabled. See "Weave". |
 
@@ -96,14 +97,73 @@ Add an entry to `users` in `org.json`, and add the person to their role groups:
 { "sam": "examples", "upn": "sam", "kind": "person", "ou": "Users/Staff",
   "givenName": "Sam", "surname": "Example",
   "division": "Programs", "department": "Project Ganymede",
-  "title": "Volunteer", "manager": "adam.sidwa", "weaveId": "PWL5A1B2C3D4" }
+  "title": "Volunteer", "manager": "sidwaa", "weaveId": "PWL5A1B2C3D4" }
 ```
 
-This person logs in as `sam@patchworklabs.org`. Leave out `upn` when it is the same as `sam`. Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`.
+This person logs in as `sam@patchworklabs.org`. Leave out `upn` when it is the same as `sam`. For a person who gets Microsoft 365 mail, use the last name and the first initial, and add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`.
 
 `weaveId` is the public id of the person in Weave (the `PWL...` id on the Weave admin page). It is the OIDC `sub`. Build writes it to `employeeID`. Copy the id from Weave. Do not make one up. If the person has no Weave account yet, leave out `weaveId`. Build then reports `<sam> has no weaveId` on each run. `nix flake check` refuses an id that is not `PWL`, one digit and nine upper-case hex digits, and the same id on two people.
 
-Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group.
+Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group. Build does not manage `aliases` for a disabled account: the addresses stay in AD until a person removes them.
+
+## Email addresses
+
+Patchwork moves its `patchworklabs.org` mail from Google Workspace to Microsoft 365. Microsoft Entra Connect syncs the accounts from AD. It reads the login from `userPrincipalName`, and the addresses from `mail` and `proxyAddresses`. So AD must hold the final values before the first sync.
+
+| `sam` | UPN, login and primary address | Aliases |
+|---|---|---|
+| `mayonej` | `mayonej@patchworklabs.org` | `jasper`, `jasper.mayone`, `jsp` |
+| `klukask` | `klukask@patchworklabs.org` | `kieran`, `kieran.klukas`, `krn`, `kieran.kluklas` |
+| `petrarcad` | `petrarcad@patchworklabs.org` | `dominic`, `dominic.petrarca`, `dom` |
+| `sidwaa` | `sidwaa@patchworklabs.org` | `adam.sidwa` |
+
+`kieran.kluklas` has a spelling error. It is an address in Google, so it stays: each address that worked in Google must continue to work.
+
+Add `aliases` to a person in `org.json`. Each alias is the part before the @, in lower case:
+
+```json
+{ "sam": "mayonej", "kind": "person", "aliases": ["jasper", "jasper.mayone", "jsp"] }
+```
+
+For a person with `aliases`, Build sets:
+
+- `mail` to the UPN.
+- `proxyAddresses` to `SMTP:<UPN>` and one `smtp:<alias>@patchworklabs.org` for each alias. `SMTP:` in capitals is the primary address. `smtp:` in lower case is an alias. There is one `SMTP:` value.
+
+Rules:
+
+- `"aliases": []` gives the person the primary address only. A person without the key keeps the `mail` and `proxyAddresses` that AD has. The script does not read or change them. To stop the management of a person, remove the key. The values stay in AD.
+- Build compares `proxyAddresses` as a set. A different order is not a change. A different case is a change.
+- Build removes an SMTP address that is not in `org.json`. The change line shows it: `Set ... (proxyAddresses loses smtp:old@patchworklabs.org)`. Read these in the `-WhatIf` run. It keeps a value of another type, for example `x500:` or `sip:`.
+- An address must belong to one account. Build reports an address that another user in `org.json` has, or that another object in AD holds (as its UPN, its `mail` or a value of its `proxyAddresses`). It then changes no attribute of that person, and does not create the account: the UPN is the primary address, so it must not move without the other addresses. Group membership still converges.
+- To move an alias from one person to another, run Build two times. The first run takes the alias from the first person and reports the second person. The second run gives it to the second person. To swap aliases between two people, remove both aliases in the first run and add them in the second.
+- `aliases` is only for a person with a `patchworklabs.org` UPN. HackBoston and hackathon.help keep their mail on Google and must not sync to Microsoft 365. Service accounts and admin accounts get no address. `aliases` on a disabled account has no effect.
+- `nix flake check` refuses an alias that is not a lower case local part, `aliases` together with `mail`, `aliases` on an account of another domain, an address on two users, and an address that is also a Workspace group address in `terraform/workspace/main.tf`.
+
+The old login of a person stays as an alias, so mail to it arrives. It is not a login after the change. The sAMAccountName of `mayonej`, `klukask` and `petrarcad` does not change: SSH to a lab host (`ssh mayonej@weft`), `sudo` and `PATCHWORK\mayonej` work as before. The VPN and each other login that uses the UPN need the new UPN.
+
+### Rename of adam.sidwa to sidwaa
+
+The account of Adam Sidwa gets a new sAMAccountName, `sidwaa`, so that it follows the same rule as the others. `converge.ps1` finds a user by `sam`, and it does not rename a user. Rename the account by hand, on loom as `adm_mayonej`, before the first Build with this `org.json`:
+
+```powershell
+Set-ADUser adam.sidwa -SamAccountName sidwaa
+```
+
+The object, its SID, its DN (`CN=Adam Sidwa`), its password, its SSH keys and its group memberships stay. Weave finds the account by `employeeID`, so Weave sign-in does not change.
+
+If Build runs before the rename, it makes no second account: it reports that `adam.sidwa` holds the address `adam.sidwa@patchworklabs.org`. But it removes `adam.sidwa` from `ganymede-admins`, `weft-admins` and `all-staff`, because that name is not a member in `org.json`. He then cannot log in to weft, and `PSO-Staff` does not apply to him. Rename the account and run Build again to put the memberships back.
+
+On weft, the login name becomes `sidwaa` (`ssh sidwaa@weft`). The uid and the groups come from the SID, so they do not change. The home directory comes from the name (`fallback_homedir = /home/%u`), so it changes from `/home/adam.sidwa` to `/home/sidwaa`. The first login as `sidwaa` makes a new, empty `/home/sidwaa`, and the old files stay in `/home/adam.sidwa`. Move the directory before that login, as root on weft, while he is logged out:
+
+```sh
+sss_cache -E                          # forget the old name
+mv /home/adam.sidwa /home/sidwaa      # same uid, so no chown
+```
+
+Paths in his own files that name `/home/adam.sidwa` (shell profiles, Docker or editor config) need a change by him, or a link: `ln -s /home/sidwaa /home/adam.sidwa`.
+
+To go back: `Set-ADUser sidwaa -SamAccountName adam.sidwa` on loom, `mv /home/sidwaa /home/adam.sidwa` and `sss_cache -E` on weft, then revert `org.json` and run Build.
 
 ## Password policy
 

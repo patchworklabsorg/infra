@@ -51,6 +51,9 @@
 #      cd secrets && agenix -e krater-staging-partner-sites.age
 #      Write {"sites": [<the entry>]}, with the site's timezone and windows.
 #   3. git add the file, commit and merge.
+# After each edit, check on weft that `systemctl status krater-web` is good. A
+# deploy with an error in the file stops there, but a worker that restarts for
+# another reason reads the bad file, and Krater then takes its jobs as gone.
 # To turn both off, delete the .age file once no partner job runs. After the
 # deploy, run `sudo rm /run/krater/partner-sites.json` on weft: agenix leaves a
 # `symlink = false` file behind. To end one site, give its entry "ended": true.

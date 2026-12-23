@@ -3,7 +3,7 @@
 { lib, ... }:
 {
   services.nginx.virtualHosts = lib.mapAttrs' (
-    host: paths:
+    host: target:
     lib.nameValuePair "redirect-${host}" {
       serverName = host;
       listen = [
@@ -13,13 +13,16 @@
         }
       ];
       locations =
-        lib.concatMapAttrs (path: url: {
-          "= ${path}".return = "302 ${url}";
-          "= ${path}/".return = "302 ${url}";
-        }) paths
-        // {
-          "/".return = "404";
-        };
+        if builtins.isString target then
+          { "/".return = "302 ${target}$request_uri"; }
+        else
+          lib.concatMapAttrs (path: url: {
+            "= ${path}".return = "302 ${url}";
+            "= ${path}/".return = "302 ${url}";
+          }) target
+          // {
+            "/".return = "404";
+          };
     }
   ) (import ./redirects.nix);
 }

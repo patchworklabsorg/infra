@@ -1,7 +1,7 @@
 # Evaluates nixosModules.weave-alastor on a minimal host and checks the AD
 # settings: the DC host entries, the mounts and the AD env reach production
-# web and worker, none of them reach staging, and db:prepare gets no mounts. No VM: the containers need ghcr
-# and the DCs.
+# web and worker, none of them reach staging, and db:prepare gets no mounts.
+# No VM: the containers need ghcr and the DCs.
 #   nix build .#checks.<system>.weave-alastor
 {
   pkgs,

@@ -104,7 +104,7 @@ This person logs in as `sam@patchworklabs.org`. Leave out `upn` when it is the s
 
 `weaveId` is the public id of the person in Weave (the `PWL...` id on the Weave admin page). It is the OIDC `sub`. Build writes it to `employeeID`. Copy the id from Weave. Do not make one up. If the person has no Weave account yet, leave out `weaveId`. Build then reports `<sam> has no weaveId` on each run. `nix flake check` refuses an id that is not `PWL`, one digit and nine upper-case hex digits, and the same id on two people.
 
-Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group.
+Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, remove `aliases`, and take them out of every group. The addresses stay in AD until a person removes them.
 
 ## Email addresses
 
@@ -134,8 +134,9 @@ Rules:
 
 - `"aliases": []` gives the person the primary address only. A person without the key keeps the `mail` and `proxyAddresses` that AD has. The script does not read or change them. To stop the management of a person, remove the key. The values stay in AD.
 - Build compares `proxyAddresses` as a set. A different order is not a change. A different case is a change.
-- Build removes an SMTP address that is not in `org.json`, and logs it (`INFO ... proxyAddresses loses ...`). It keeps a value of another type, for example `x500:` or `sip:`.
-- An address must belong to one account. Build reports an address that another user in `org.json` has, or that another object in AD holds (as its UPN, its `mail` or a value of its `proxyAddresses`). It then changes no address of that person. The other attributes still converge.
+- Build removes an SMTP address that is not in `org.json`. The change line shows it: `Set ... (proxyAddresses loses smtp:old@patchworklabs.org)`. Read these in the `-WhatIf` run. It keeps a value of another type, for example `x500:` or `sip:`.
+- An address must belong to one account. Build reports an address that another user in `org.json` has, or that another object in AD holds (as its UPN, its `mail` or a value of its `proxyAddresses`). It then changes nothing for that person, and does not create the account: the UPN is the primary address, so it must not move without the other addresses.
+- To move an alias from one person to another, run Build two times. The first run takes the alias from the first person and reports the second person. The second run gives it to the second person.
 - `aliases` is only for a person with a `patchworklabs.org` UPN. HackBoston and hackathon.help keep their mail on Google and must not sync to Microsoft 365. Service accounts and admin accounts get no address.
 - `nix flake check` refuses an alias that is not a lower case local part, `aliases` together with `mail`, `aliases` on an account of another domain, an address on two users, and an address that is also a Workspace group address in `terraform/workspace/main.tf`.
 

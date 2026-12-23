@@ -59,10 +59,11 @@ let
   aliasesOf = u: if builtins.isList (u.aliases or null) then u.aliases else [ ];
   addressesOf =
     u:
-    if upnOf u == null then
-      [ ]
-    else
-      [ (upnOf u) ] ++ map (a: "${toString a}@${suffixOf u}") (aliasesOf u);
+    # A "mail" that org.json sets by hand is an address too.
+    lib.optional (builtins.isString (u.mail or null)) u.mail
+    ++ lib.optionals (upnOf u != null) (
+      [ (upnOf u) ] ++ map (a: "${toString a}@${suffixOf u}") (aliasesOf u)
+    );
   addresses = map lib.toLower (lib.concatMap addressesOf org.users);
   addressErrors =
     lib.concatMap (

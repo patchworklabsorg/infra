@@ -694,7 +694,7 @@ $before = Get-FakeADState
 $r = Converge Build -WhatIf
 Check 'addresses -WhatIf changes nothing and shows the new set and the removed value' ((Get-FakeADState) -eq $before -and
     $r.Output -match "WOULD\s+Set [^\n]*mail='mayonej@patchworklabs.org', proxyAddresses='SMTP:mayonej@patchworklabs.org smtp:jasper@patchworklabs.org smtp:jasper.mayone@patchworklabs.org smtp:jsp@patchworklabs.org x500:/o=Old/cn=jasper'[^\n]*userPrincipalName='mayonej@patchworklabs.org'" -and
-    $r.Output -match 'INFO\s+mayonej: proxyAddresses loses smtp:gone@patchworklabs.org')
+    $r.Output -match "WOULD\s+Set [^\n]*\(proxyAddresses loses smtp:gone@patchworklabs.org\) : CN=Jasper Mayone")
 $r = Converge Build
 Check 'addresses update: new UPN and mail, the old UPN stays as an alias, SMTP: moves to the new primary' ($r.Errors -eq 0 -and
     (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and (U 'mayonej').mail -eq 'mayonej@patchworklabs.org' -and
@@ -729,25 +729,31 @@ Check 'addresses: an empty aliases list leaves only the primary address' ($r.Err
 Converge Build | Out-Null
 
 # Two users in org.json with one address: an alias that is an alias of
-# another user, and an alias that is the UPN of another user. Each user is
-# reported, and mail and proxyAddresses stay. Other attributes still converge.
+# another user, an alias that is the UPN of another user, and a "mail" set by
+# hand that is an alias of another user. Each user with aliases is reported,
+# and nothing changes for it, also not another attribute.
 $shared = New-OrgJson { param($o)
     ($o.users | Where-Object { $_.sam -eq 'petrarcad' }).aliases += 'jsp'
     ($o.users | Where-Object { $_.sam -eq 'klukask' }).aliases += 'sidwaa'
     ($o.users | Where-Object { $_.sam -eq 'klukask' }).title = 'Treasurer'
+    ($o.users | Where-Object { $_.sam -eq 'svc-service' }) | Add-Member -NotePropertyName mail -NotePropertyValue 'Dom@patchworklabs.org'
 }
 $before = Get-FakeADState
 $r = Converge Build -DataFile $shared -WhatIf
-Check 'shared address -WhatIf: reported, no address change shown' ((Get-FakeADState) -eq $before -and $r.Changes -eq 1 -and $r.Output -notmatch 'WOULD[^\n]*(mail|proxyAddresses)=')
+Check 'shared address -WhatIf: reported, no change shown for the four users' ((Get-FakeADState) -eq $before -and $r.Changes -eq 1 -and
+    $r.Output -match "WOULD\s+Set mail='Dom@patchworklabs.org' : CN=svc-service")
 $r = Converge Build -DataFile $shared
 Check 'shared address in org.json: both users reported' ($r.Errors -eq 0 -and
     $r.Output -match 'REPORT\s+petrarcad: address jsp@patchworklabs.org is also an address of mayonej in org.json' -and
     $r.Output -match 'REPORT\s+mayonej: address jsp@patchworklabs.org is also an address of petrarcad in org.json' -and
     $r.Output -match 'REPORT\s+klukask: address sidwaa@patchworklabs.org is also an address of adam.sidwa in org.json' -and
-    $r.Output -match 'REPORT\s+adam.sidwa: address sidwaa@patchworklabs.org is also an address of klukask in org.json')
-Check 'shared address in org.json: mail and proxyAddresses stay, other attributes converge' ($r.Changes -eq 1 -and (U 'klukask').title -eq 'Treasurer' -and
+    $r.Output -match 'REPORT\s+adam.sidwa: address sidwaa@patchworklabs.org is also an address of klukask in org.json' -and
+    $r.Output -match 'REPORT\s+petrarcad: address dom@patchworklabs.org is also an address of svc-service in org.json' -and
+    @([regex]::Matches($r.Output, 'REPORT\s+\S+: Nothing changed for this user')).Count -eq 4)
+Check 'shared address in org.json: nothing changes for those users, also not the title' ($r.Changes -eq 1 -and (U 'klukask').title -eq 'Treasurer & Secretary' -and
     (Proxies 'mayonej') -ceq $jasperProxies -and (Proxies 'petrarcad') -notmatch 'jsp' -and (Proxies 'klukask') -notmatch 'sidwaa' -and
     (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
+Set-ADUser -Identity 'svc-service' -Clear mail
 Converge Build | Out-Null
 
 # An account that org.json does not know holds an address, as a value of
@@ -774,6 +780,7 @@ $bad = New-OrgJson { param($o)
     ($o.users | Where-Object { $_.sam -eq 'petrarcad' }) | Add-Member -NotePropertyName mail -NotePropertyValue 'dominic@patchworklabs.org'
     ($o.users | Where-Object { $_.sam -eq 'cj' }) | Add-Member -NotePropertyName aliases -NotePropertyValue @('cj.organizer')
     ($o.users | Where-Object { $_.sam -eq 'svc-weave-ldap' }) | Add-Member -NotePropertyName aliases -NotePropertyValue @('weave')
+    ($o.users | Where-Object { $_.sam -eq 'adam.sidwa' }).aliases = $null
 }
 $before = Get-FakeADState
 $r = Converge Build -DataFile $bad
@@ -782,7 +789,38 @@ Check 'bad aliases: reported, nothing changed' ((Get-FakeADState) -eq $before -a
     $r.Output -match "REPORT\s+klukask: alias 'Kieran.K' is not a local part" -and
     $r.Output -match 'REPORT\s+petrarcad: "aliases" sets mail to the UPN, so remove "mail"' -and
     $r.Output -match 'REPORT\s+cj: "aliases" is only for a person with a patchworklabs.org UPN' -and
-    $r.Output -match 'REPORT\s+svc-weave-ldap: "aliases" is only for a person with a patchworklabs.org UPN')
+    $r.Output -match 'REPORT\s+svc-weave-ldap: "aliases" is only for a person with a patchworklabs.org UPN' -and
+    $r.Output -match 'REPORT\s+adam.sidwa: "aliases" must be a list')
+
+# The first run of the move: the old UPN is still there, and another object
+# holds one address. The UPN must not move without mail and proxyAddresses,
+# and a new user must not be made. A group holds the new primary address of
+# klukask, which the UPN check (users only) does not find.
+New-BaseDirectory
+$mj = Add-FakeObject "CN=Jasper Mayone,CN=Users,$dom" 'user' @{ Sam = 'mayonej' }
+Set-Attrs $mj @{ userPrincipalName = 'jasper@patchworklabs.org'; mail = 'jasper@patchworklabs.org'; title = 'Founder' }
+$kk = Add-FakeObject "CN=Kieran Klukas,CN=Users,$dom" 'user' @{ Sam = 'klukask' }
+Set-Attrs $kk @{ userPrincipalName = 'kieran@patchworklabs.org' }
+Add-FakeObject "CN=Jasper Mayone (Admin),CN=Users,$dom" 'user' @{ Sam = 'adm_mayonej' } | Out-Null
+$contact = Add-FakeObject "CN=old contact,CN=Users,$dom" 'contact'
+Set-Attrs $contact @{ mail = 'jsp@patchworklabs.org' }
+$list = Add-FakeObject "CN=old list,CN=Users,$dom" 'group' @{ Sam = 'old-list'; Scope = 'Global' }
+Set-Attrs $list @{ proxyAddresses = @('smtp:klukask@patchworklabs.org', 'smtp:dom@patchworklabs.org') }
+$r = Converge Build
+Check 'first run with a held alias: the UPN does not move, nothing changes for the user' ($r.Errors -eq 0 -and
+    $r.Output -match "REPORT\s+mayonej: address jsp@patchworklabs.org belongs to old contact \(CN=old contact,CN=Users,$dom\)" -and
+    $r.Output -match 'REPORT\s+mayonej: Nothing changed for this user' -and
+    (U 'mayonej').userPrincipalName -eq 'jasper@patchworklabs.org' -and (U 'mayonej').mail -eq 'jasper@patchworklabs.org' -and
+    $null -eq (U 'mayonej').proxyAddresses -and (U 'mayonej').title -eq 'Founder')
+Check 'first run with the new primary address held by a group: the UPN does not move' (
+    $r.Output -match 'REPORT\s+klukask: address klukask@patchworklabs.org belongs to old-list' -and
+    (U 'klukask').userPrincipalName -eq 'kieran@patchworklabs.org' -and $null -eq (U 'klukask').proxyAddresses)
+Check 'a new user with a held alias is not made' ($r.Output -match 'REPORT\s+petrarcad: address dom@patchworklabs.org belongs to old-list' -and -not (U 'petrarcad') -and
+    (U 'adam.sidwa').userPrincipalName -eq 'sidwaa@patchworklabs.org')
+$contact.Attrs.Clear(); $list.Attrs.Clear()
+$r = Converge Build
+Check 'addresses free: the UPN, mail and proxyAddresses move in one run' ($r.Errors -eq 0 -and (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and
+    (Proxies 'mayonej') -match 'smtp:jasper@patchworklabs.org' -and (U 'klukask').userPrincipalName -eq 'klukask@patchworklabs.org' -and [bool](U 'petrarcad'))
 
 Remove-Item -Recurse -Force $logDir
 if ($script:failed) { Write-Host "$script:failed checks failed"; exit 1 }

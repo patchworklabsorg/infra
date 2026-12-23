@@ -72,8 +72,9 @@
     matter, the case does. It removes an SMTP address that is not in
     org.json and keeps a value of another type (x500, sip). An address that
     another user in org.json or another object in AD holds is reported, and
-    mail and proxyAddresses of that user are not changed. A user without
-    "aliases" keeps the mail and proxyAddresses it has.
+    nothing is changed for that user: the UPN is the primary address, so it
+    must not move without the others. A user without "aliases" keeps the
+    mail and proxyAddresses it has.
 
     "weaveId" on a person is the Weave public id (PWL..., the OIDC sub).
     Build writes it to employeeID. A person without one is reported. A
@@ -265,6 +266,8 @@ function Initialize-Addresses {
         $suffix = ($upn -split '@', 2)[1]
         $list = @($upn)
         if (Test-Field $u 'aliases') { $list += @(Get-Values $u.aliases | ForEach-Object { "$_@$suffix" }) }
+        # A "mail" that org.json sets by hand is an address too.
+        if ((Test-Field $u 'mail') -and $u.mail) { $list += "$($u.mail)" }
         foreach ($key in @($list | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique)) {
             if (-not $script:addressOwners.ContainsKey($key)) { $script:addressOwners[$key] = @() }
             $script:addressOwners[$key] += $u.sam
@@ -281,15 +284,21 @@ function Find-AddressHolder([string]$Address) {
 
 # mail and proxyAddresses for an entry with "aliases", or $null after a
 # report. Entra Connect refuses an address that two objects hold, so one
-# conflict stops every address of this user.
+# conflict stops every address of this user. The caller then changes nothing
+# for the user.
 function Get-WantedAddresses($u, [string]$Upn, $Existing) {
     $sam = $u.sam
     if ($u.kind -ne 'person' -or -not $Upn -or ($Upn -split '@', 2)[1] -ne $data.upnSuffix) {
-        Write-Report "${sam}: `"aliases`" is only for a person with a $($data.upnSuffix) UPN. mail and proxyAddresses were not changed."
+        Write-Report "${sam}: `"aliases`" is only for a person with a $($data.upnSuffix) UPN."
         return $null
     }
     if (Test-Field $u 'mail') {
-        Write-Report "${sam}: `"aliases`" sets mail to the UPN, so remove `"mail`" from org.json. mail and proxyAddresses were not changed."
+        Write-Report "${sam}: `"aliases`" sets mail to the UPN, so remove `"mail`" from org.json."
+        return $null
+    }
+    # Not "null clears": that would remove every address of the person.
+    if ($null -eq $u.aliases) {
+        Write-Report "${sam}: `"aliases`" must be a list. Use [] for the primary address only, or remove the key."
         return $null
     }
     $ok = $true
@@ -318,10 +327,7 @@ function Get-WantedAddresses($u, [string]$Upn, $Existing) {
             }
         }
     }
-    if (-not $ok) {
-        Write-Report "${sam}: mail and proxyAddresses were not changed. Fix org.json or the other account."
-        return $null
-    }
+    if (-not $ok) { return $null }
     $proxy = @("SMTP:$Upn") + @($addresses | Select-Object -Skip 1 | ForEach-Object { "smtp:$_" })
     # A value of another type (x500, sip) is not an email address. Keep it.
     $proxy += @(Get-Values (Get-Prop $Existing 'proxyAddresses') | Where-Object { $_ -notmatch '^smtp:' })
@@ -639,6 +645,18 @@ function Sync-User($u) {
         }
     }
 
+    # Email addresses, for Entra Connect. Only an entry with "aliases". The
+    # UPN is the primary address, so a problem with one address stops the
+    # whole user: a new UPN with the old mail and no aliases must not sync.
+    $addresses = $null
+    if (Test-Field $u 'aliases') {
+        $addresses = Get-WantedAddresses $u $upn $existing
+        if (-not $addresses) {
+            Write-Report "$($u.sam): Nothing changed for this user. Fix org.json or the other account, then run Build again."
+            return
+        }
+    }
+
     # Attributes this entry manages: LDAP name -> value ($null clears).
     $want = [ordered]@{}
     if ($u.kind -eq 'person') { $want.company = $data.company }
@@ -649,14 +667,9 @@ function Sync-User($u) {
             @('displayName', 'displayName'), @('mail', 'mail'))) {
         if (Test-Field $u $pair[0]) { $want[$pair[1]] = $u.($pair[0]) }
     }
-    # Email addresses, for Entra Connect. Only an entry with "aliases".
-    if (Test-Field $u 'aliases') {
-        $want.Remove('mail')
-        $addresses = Get-WantedAddresses $u $upn $existing
-        if ($addresses) {
-            $want.mail = $addresses.mail
-            $want.proxyAddresses = $addresses.proxyAddresses
-        }
+    if ($addresses) {
+        $want.mail = $addresses.mail
+        $want.proxyAddresses = $addresses.proxyAddresses
     }
     # The Weave link. Only a person has one. Weave sets employeeID itself
     # for the members it creates in Users/Members.
@@ -718,14 +731,16 @@ function Sync-User($u) {
 
     $replace = @{}
     $clear = @()
+    $lostNote = ''
     foreach ($k in $want.Keys) {
         $have = $existing.$k
         if ($want[$k] -is [array]) {
             # A multi-value attribute: compare as a set, write the whole set.
             if (-not (Test-SameSet $have $want[$k])) {
                 $replace[$k] = [string[]]$want[$k]
+                # In the change line, so a -WhatIf run shows what goes away.
                 $lost = @(Get-Values $have | Where-Object { $want[$k] -notcontains $_ })
-                if ($lost.Count) { Write-Log 'INFO' "$($u.sam): $k loses $($lost -join ', ')" }
+                if ($lost.Count) { $lostNote += " ($k loses $($lost -join ', '))" }
             }
         } elseif ($null -eq $want[$k]) {
             if ($null -ne $have -and "$have" -ne '') { $clear += $k }
@@ -735,7 +750,7 @@ function Sync-User($u) {
     }
     if ($replace.Count) {
         $desc = ($replace.Keys | Sort-Object | ForEach-Object { "$_='$($replace[$_])'" }) -join ', '
-        Invoke-Change $existing.DistinguishedName "Set $desc" {
+        Invoke-Change $existing.DistinguishedName "Set $desc$lostNote" {
             Set-ADUser -Identity $existing -Replace $replace @ad
         }
     }

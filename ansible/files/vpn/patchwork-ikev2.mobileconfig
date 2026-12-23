@@ -5,7 +5,7 @@
   ansible/README.md, "VPN", tells how to install and test it.
 
   - No secrets. The device asks for the user name and the password.
-    Use the daily account (jasper@patchworklabs.org), not an admin account.
+    Use the daily account (mayonej@patchworklabs.org), not an admin account.
   - The two PayloadUUID values were made once with `uuidgen`. They are not
     secret. Keep them: a profile with the same PayloadIdentifier and UUID
     replaces the old one. Make new UUIDs only for a different profile.

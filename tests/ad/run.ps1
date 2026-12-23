@@ -28,6 +28,13 @@ function Converge([string]$Phase, [switch]$WhatIf, [string]$DataFile = (Join-Pat
 function U([string]$Sam) { Get-ADUser -Filter "SamAccountName -eq '$Sam'" }
 function G([string]$Sam) { Get-ADGroup -Filter "SamAccountName -eq '$Sam'" }
 function MembersOf([string]$Group) { @(Get-ADGroupMember -Identity $Group | ForEach-Object { $_.SamAccountName }) }
+# proxyAddresses of a user, sorted by ordinal (so SMTP: is before smtp:) and
+# joined. AD keeps no order. Compare with -ceq: SMTP: marks the primary address.
+function Proxies([string]$Sam) {
+    $list = [string[]]@((U $Sam).proxyAddresses | Where-Object { $null -ne $_ })
+    [array]::Sort($list, [StringComparer]::Ordinal)
+    $list -join ','
+}
 
 # A copy of org.json with changes, for the JIT checks.
 function New-OrgJson([scriptblock]$Change) {
@@ -97,12 +104,13 @@ Add-FakeObject "CN=vi,OU=Governance,$old" 'user' @{ Sam = 'vi' } | Out-Null
 Add-FakeObject "CN=member1,OU=Members,$old" 'user' @{ Sam = 'member1' } | Out-Null
 # Test objects: a user that org.json does not know, and two UPN conflicts.
 # logan does not exist, but a Weave member already has its UPN. imposter
-# holds the UPN that org.json gives to petrarcad.
+# holds the UPN that org.json gives to petrarcad (lastname and first initial,
+# the same as the sam).
 $stranger = Add-FakeObject "CN=stranger,OU=Governance,$old" 'user' @{ Sam = 'stranger' }
 $loganUpn = Add-FakeObject "CN=logan2,OU=Members,$old" 'user' @{ Sam = 'logan2' }
 Set-Attrs $loganUpn @{ userPrincipalName = 'logan@hackboston.dev' }
 $imposter = Add-FakeObject "CN=imposter,OU=Members,$old" 'user' @{ Sam = 'imposter' }
-Set-Attrs $imposter @{ userPrincipalName = 'dominic@patchworklabs.org' }
+Set-Attrs $imposter @{ userPrincipalName = 'petrarcad@patchworklabs.org' }
 $lnxUsers = Add-FakeObject "CN=lnx-skein-users,OU=Box-Users,OU=Linux-Access-Control,OU=Security-Groups,$old" 'group' @{ Sam = 'lnx-skein-users'; Scope = 'Global'; Description = 'Linux logon on skein' }
 Add-FakeObject "CN=lnx-skein-admins,OU=Box-Admins,OU=Linux-Access-Control,OU=Security-Groups,$old" 'group' @{ Sam = 'lnx-skein-admins'; Scope = 'Global'; Description = 'Linux sudo on skein' } | Out-Null
 Add-FakeObject "CN=lnx-sampler-users,OU=Box-Users,OU=Linux-Access-Control,OU=Security-Groups,$old" 'group' @{ Sam = 'lnx-sampler-users'; Scope = 'Global'; Protected = $true } | Out-Null
@@ -135,7 +143,8 @@ $r = Converge Build -WhatIf
 Check 'Build -WhatIf changes nothing' ((Get-FakeADState) -eq $before)
 Check 'Build -WhatIf lists changes' ($r.Changes -gt 0 -and $r.Errors -eq 0)
 Check 'Build -WhatIf creates no existing person' ($r.Output -notmatch 'Create user[^\n]*(Jasper Mayone|Kieran|Dominic|klukask|petrarcad|svc-lnx-join|svc-dhcp-dns|svc-pve-ldap|svc-ansible)')
-Check 'Build -WhatIf shows the UPN change' ($r.Output -match "WOULD\s+Set [^\n]*userPrincipalName='jasper@patchworklabs.org'")
+Check 'Build -WhatIf shows the UPN change' ($r.Output -match "WOULD\s+Set [^\n]*userPrincipalName='mayonej@patchworklabs.org'")
+Check 'Build -WhatIf shows the email addresses, primary first' ($r.Output -match "WOULD\s+Set [^\n]*mail='mayonej@patchworklabs.org'[^\n]*proxyAddresses='SMTP:mayonej@patchworklabs.org smtp:jasper@patchworklabs.org smtp:jasper.mayone@patchworklabs.org smtp:jsp@patchworklabs.org'")
 Check 'Build -WhatIf shows the silo' ($r.Output -match 'WOULD\s+Create, enforce=False[^\n]*: authentication policy silo T0-Silo' -and
     $r.Output -match 'WOULD\s+Create, enforce=False, tgtMinutes=240, deviceInSilo=True : authentication policy T0-User' -and
     $r.Output -match 'WOULD\s+Grant access to LOOM\$, assign the silo : T0-Silo \(after it is created\)')
@@ -150,16 +159,24 @@ Check 'OU Users/Members exists' ([bool](Get-ADOrganizationalUnit -Filter "distin
 $adam = U 'adam.sidwa'
 Check 'adam.sidwa created disabled in Staff' ($adam -and -not $adam.Enabled -and $adam.DistinguishedName -eq "CN=Adam Sidwa,OU=Staff,OU=Users,$new")
 Check 'adam.sidwa attributes' ($adam.division -eq 'Programs' -and $adam.department -eq 'Project Ganymede' -and
-    $adam.company -eq 'Patchwork Labs inc.' -and $adam.userPrincipalName -eq 'adam.sidwa@patchworklabs.org')
+    $adam.company -eq 'Patchwork Labs inc.' -and $adam.userPrincipalName -eq 'sidwaa@patchworklabs.org')
+Check 'adam.sidwa created with mail and proxyAddresses: the old login is an alias' ($adam.mail -eq 'sidwaa@patchworklabs.org' -and
+    (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
 Check 'adam.sidwa manager is mayonej' ($adam.manager -eq (U 'mayonej').DistinguishedName)
 Check 'klukask has no manager' ($null -eq (U 'klukask').manager)
 $j = U 'mayonej'
 Check 'mayonej updated in place' ($j.title -eq 'Founder & Director of Programs' -and $j.DistinguishedName -eq "CN=Jasper Mayone,$board")
-Check 'mayonej UPN is jasper@patchworklabs.org' ($j.userPrincipalName -eq 'jasper@patchworklabs.org')
-Check 'klukask UPN is kieran@patchworklabs.org, still disabled' ((U 'klukask').userPrincipalName -eq 'kieran@patchworklabs.org' -and -not (U 'klukask').Enabled)
+Check 'mayonej UPN is mayonej@patchworklabs.org' ($j.userPrincipalName -eq 'mayonej@patchworklabs.org')
+Check 'mayonej mail is the UPN, proxyAddresses holds one SMTP: and the aliases' ($j.mail -eq 'mayonej@patchworklabs.org' -and
+    (Proxies 'mayonej') -ceq 'SMTP:mayonej@patchworklabs.org,smtp:jasper.mayone@patchworklabs.org,smtp:jasper@patchworklabs.org,smtp:jsp@patchworklabs.org')
+Check 'klukask UPN is klukask@patchworklabs.org, still disabled' ((U 'klukask').userPrincipalName -eq 'klukask@patchworklabs.org' -and -not (U 'klukask').Enabled)
+Check 'klukask has kieran.klukas, and keeps the Google spelling kieran.kluklas' ((Proxies 'klukask') -ceq 'SMTP:klukask@patchworklabs.org,smtp:kieran.klukas@patchworklabs.org,smtp:kieran.kluklas@patchworklabs.org,smtp:kieran@patchworklabs.org,smtp:krn@patchworklabs.org')
+Check 'no project, service or admin account gets mail or proxyAddresses' (@('cj', 'daniel', 'wei', 'svc-service', 'svc-weave-ldap', 'adm_mayonej', 'yc' | Where-Object {
+            $null -ne (U $_).mail -or $null -ne (U $_).proxyAddresses }).Count -eq 0)
 Check 'one user per person' (@(Get-ADUser -Filter "objectClass -eq 'user'" | Where-Object { $_.Name -like 'Jasper Mayone*' }).Count -eq 2 -and
     -not (U 'jasper') -and -not (U 'kieran') -and -not (U 'dominic') -and -not (U 'jasper.adm'))
-Check 'UPN conflict: petrarcad reported and not changed' ($r.Output -match 'petrarcad: UPN dominic@patchworklabs.org belongs to imposter' -and $null -eq (U 'petrarcad').userPrincipalName)
+Check 'UPN conflict: petrarcad reported and not changed' ($r.Output -match 'petrarcad: UPN petrarcad@patchworklabs.org belongs to imposter' -and $null -eq (U 'petrarcad').userPrincipalName -and
+    $null -eq (U 'petrarcad').proxyAddresses)
 Check 'UPN conflict: logan reported and not created' ($r.Output -match 'logan: UPN logan@hackboston.dev belongs to logan2' -and -not (U 'logan'))
 Check 'wei in hackathon.help OU' ((U 'wei').DistinguishedName -eq "CN=wei,OU=hackathon.help,OU=Sponsored-Projects,OU=Users,$new")
 Check 'adm_mayonej keeps its UPN and name' ((U 'adm_mayonej').userPrincipalName -eq 'adm_mayonej@patchwork.internal' -and (U 'adm_mayonej').displayName -eq 'Jasper Mayone (Admin)')
@@ -170,7 +187,7 @@ Check 'service-accounts members' (((MembersOf 'service-accounts') | Sort-Object)
 Check 'svc-service gets UPN service@patchworklabs.org' ((Get-ADUser -Filter "SamAccountName -eq 'svc-service'" -Properties UserPrincipalName).UserPrincipalName -eq 'service@patchworklabs.org')
 Check 'cj gets the HackBoston domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'cj'" -Properties UserPrincipalName).UserPrincipalName -eq 'cj@hackboston.dev')
 Check 'wei gets the hackathon.help domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'wei'" -Properties UserPrincipalName).UserPrincipalName -eq 'wei@hackathon.help')
-Check 'staff keep patchworklabs.org' ((Get-ADUser -Filter "SamAccountName -eq 'mayonej'" -Properties UserPrincipalName).UserPrincipalName -eq 'jasper@patchworklabs.org')
+Check 'staff keep patchworklabs.org' ((Get-ADUser -Filter "SamAccountName -eq 'mayonej'" -Properties UserPrincipalName).UserPrincipalName -eq 'mayonej@patchworklabs.org')
 Check 'project UPN suffixes added to the forest' ((Get-ADForest).UPNSuffixes -contains 'hackboston.dev' -and (Get-ADForest).UPNSuffixes -contains 'hackathon.help')
 Check 'lnx-warp-users created DomainLocal' ((G 'lnx-warp-users').GroupScope -eq 'DomainLocal')
 Check 'lnx-skein-users holds only infra' (((MembersOf 'lnx-skein-users') -join ',') -eq 'infra')
@@ -655,6 +672,117 @@ Check 'new name taken before the rename: the user and the empty group get nothin
     -not @(MembersOf 'infra').Count -and ((MembersOf 'lnx-skein-users') -join ',') -eq 'GG-Infra' -and
     [bool](G 'DL-Users-PasswordReset') -and [bool](G 'GG-Infra') -and (G 'board').Name -ceq 'board' -and
     -not (Get-ADPrincipalGroupMembership -Identity 'password-reset' | Where-Object { $_.Name -ne 'Domain Users' }))
+
+# --- Email addresses (aliases -> mail and proxyAddresses) -------------------------
+# mayonej has the old UPN and old addresses: the SMTP:/smtp: prefixes are the
+# wrong way round, one address is not in org.json, and one value is not an
+# SMTP address. wei has no "aliases" in org.json, and has addresses that a
+# person set by hand.
+New-BaseDirectory
+$mj = Add-FakeObject "CN=Jasper Mayone,CN=Users,$dom" 'user' @{ Sam = 'mayonej' }
+Set-Attrs $mj @{ userPrincipalName = 'jasper@patchworklabs.org'; mail = 'jasper@patchworklabs.org'
+    proxyAddresses = @('SMTP:jasper@patchworklabs.org', 'smtp:mayonej@patchworklabs.org', 'smtp:gone@patchworklabs.org', 'x500:/o=Old/cn=jasper') }
+Add-FakeObject "CN=Jasper Mayone (Admin),CN=Users,$dom" 'user' @{ Sam = 'adm_mayonej' } | Out-Null
+foreach ($svc in 'svc-ansible', 'svc-lnx-join', 'svc-dhcp-dns', 'svc-pve-ldap') {
+    Add-FakeObject "CN=$svc,CN=Users,$dom" 'user' @{ Sam = $svc } | Out-Null
+}
+$weiObj = Add-FakeObject "CN=wei,CN=Users,$dom" 'user' @{ Sam = 'wei' }
+Set-Attrs $weiObj @{ mail = 'wei@example.org'; proxyAddresses = @('SMTP:wei@example.org') }
+$jasperProxies = 'SMTP:mayonej@patchworklabs.org,smtp:jasper.mayone@patchworklabs.org,smtp:jasper@patchworklabs.org,smtp:jsp@patchworklabs.org,x500:/o=Old/cn=jasper'
+
+$before = Get-FakeADState
+$r = Converge Build -WhatIf
+Check 'addresses -WhatIf changes nothing and shows the new set and the removed value' ((Get-FakeADState) -eq $before -and
+    $r.Output -match "WOULD\s+Set [^\n]*mail='mayonej@patchworklabs.org', proxyAddresses='SMTP:mayonej@patchworklabs.org smtp:jasper@patchworklabs.org smtp:jasper.mayone@patchworklabs.org smtp:jsp@patchworklabs.org x500:/o=Old/cn=jasper'[^\n]*userPrincipalName='mayonej@patchworklabs.org'" -and
+    $r.Output -match 'INFO\s+mayonej: proxyAddresses loses smtp:gone@patchworklabs.org')
+$r = Converge Build
+Check 'addresses update: new UPN and mail, the old UPN stays as an alias, SMTP: moves to the new primary' ($r.Errors -eq 0 -and
+    (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and (U 'mayonej').mail -eq 'mayonej@patchworklabs.org' -and
+    (Proxies 'mayonej') -ceq $jasperProxies)
+Check 'addresses update: a value that is not an SMTP address stays, an SMTP address that is not in org.json goes' (
+    (Proxies 'mayonej') -match 'x500:/o=Old/cn=jasper' -and (Proxies 'mayonej') -notmatch 'gone@')
+Check 'addresses create: petrarcad gets the UPN, mail and proxyAddresses' ((U 'petrarcad').userPrincipalName -eq 'petrarcad@patchworklabs.org' -and
+    (U 'petrarcad').mail -eq 'petrarcad@patchworklabs.org' -and
+    (Proxies 'petrarcad') -ceq 'SMTP:petrarcad@patchworklabs.org,smtp:dom@patchworklabs.org,smtp:dominic.petrarca@patchworklabs.org,smtp:dominic@patchworklabs.org')
+Check 'a user without aliases keeps the mail and proxyAddresses it has' ((U 'wei').mail -eq 'wei@example.org' -and (Proxies 'wei') -ceq 'SMTP:wei@example.org' -and
+    $null -eq (U 'cj').mail -and $null -eq (U 'cj').proxyAddresses)
+$r = Converge Build
+Check 'addresses: rerun has zero changes' ($r.Changes -eq 0 -and $r.Errors -eq 0)
+if ($r.Changes) { Write-Host $r.Output }
+
+# The same values in another order are not a change.
+Set-Attrs $mj @{ proxyAddresses = @('smtp:jsp@patchworklabs.org', 'x500:/o=Old/cn=jasper', 'smtp:jasper@patchworklabs.org', 'SMTP:mayonej@patchworklabs.org', 'smtp:jasper.mayone@patchworklabs.org') }
+$r = Converge Build
+Check 'addresses: another order is zero changes' ($r.Changes -eq 0 -and $r.Errors -eq 0)
+
+# A change of case only: an alias became the primary address by hand.
+Set-Attrs $mj @{ proxyAddresses = @('smtp:mayonej@patchworklabs.org', 'SMTP:jsp@patchworklabs.org', 'smtp:jasper@patchworklabs.org', 'smtp:jasper.mayone@patchworklabs.org', 'x500:/o=Old/cn=jasper') }
+$r = Converge Build
+Check 'addresses: a case-only change (SMTP: on the wrong address) is one change' ($r.Errors -eq 0 -and $r.Changes -eq 1 -and
+    (Proxies 'mayonej') -ceq $jasperProxies -and $r.Output -notmatch 'proxyAddresses loses')
+
+# An empty list: only the primary address.
+$noAlias = New-OrgJson { param($o) ($o.users | Where-Object { $_.sam -eq 'adam.sidwa' }).aliases = @() }
+$r = Converge Build -DataFile $noAlias
+Check 'addresses: an empty aliases list leaves only the primary address' ($r.Errors -eq 0 -and $r.Changes -eq 1 -and
+    (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org' -and (U 'adam.sidwa').mail -eq 'sidwaa@patchworklabs.org')
+Converge Build | Out-Null
+
+# Two users in org.json with one address: an alias that is an alias of
+# another user, and an alias that is the UPN of another user. Each user is
+# reported, and mail and proxyAddresses stay. Other attributes still converge.
+$shared = New-OrgJson { param($o)
+    ($o.users | Where-Object { $_.sam -eq 'petrarcad' }).aliases += 'jsp'
+    ($o.users | Where-Object { $_.sam -eq 'klukask' }).aliases += 'sidwaa'
+    ($o.users | Where-Object { $_.sam -eq 'klukask' }).title = 'Treasurer'
+}
+$before = Get-FakeADState
+$r = Converge Build -DataFile $shared -WhatIf
+Check 'shared address -WhatIf: reported, no address change shown' ((Get-FakeADState) -eq $before -and $r.Changes -eq 1 -and $r.Output -notmatch 'WOULD[^\n]*(mail|proxyAddresses)=')
+$r = Converge Build -DataFile $shared
+Check 'shared address in org.json: both users reported' ($r.Errors -eq 0 -and
+    $r.Output -match 'REPORT\s+petrarcad: address jsp@patchworklabs.org is also an address of mayonej in org.json' -and
+    $r.Output -match 'REPORT\s+mayonej: address jsp@patchworklabs.org is also an address of petrarcad in org.json' -and
+    $r.Output -match 'REPORT\s+klukask: address sidwaa@patchworklabs.org is also an address of adam.sidwa in org.json' -and
+    $r.Output -match 'REPORT\s+adam.sidwa: address sidwaa@patchworklabs.org is also an address of klukask in org.json')
+Check 'shared address in org.json: mail and proxyAddresses stay, other attributes converge' ($r.Changes -eq 1 -and (U 'klukask').title -eq 'Treasurer' -and
+    (Proxies 'mayonej') -ceq $jasperProxies -and (Proxies 'petrarcad') -notmatch 'jsp' -and (Proxies 'klukask') -notmatch 'sidwaa' -and
+    (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
+Converge Build | Out-Null
+
+# An account that org.json does not know holds an address, as a value of
+# proxyAddresses (with another case), as mail or as its UPN. petrarcad has a change waiting. It must not be made.
+Set-Attrs (Find-Fake 'petrarcad') @{ proxyAddresses = @('SMTP:petrarcad@patchworklabs.org') }
+$holder = Add-FakeObject "CN=member9,CN=Users,$dom" 'user' @{ Sam = 'member9' }
+foreach ($held in @{ proxyAddresses = @('SMTP:Dom@patchworklabs.org') }, @{ mail = 'dom@patchworklabs.org' }, @{ userPrincipalName = 'dom@patchworklabs.org' }) {
+    $holder.Attrs.Clear()
+    Set-Attrs $holder $held
+    $r = Converge Build
+    Check "address held by another account as $($held.Keys): reported, not changed" ($r.Errors -eq 0 -and $r.Changes -eq 0 -and
+        $r.Output -match "REPORT\s+petrarcad: address dom@patchworklabs.org belongs to member9 \(CN=member9,CN=Users,$dom\)" -and
+        (Proxies 'petrarcad') -ceq 'SMTP:petrarcad@patchworklabs.org')
+}
+$holder.Attrs.Clear()
+$r = Converge Build
+Check 'address free again: the waiting change is made' ($r.Errors -eq 0 -and $r.Changes -eq 1 -and (Proxies 'petrarcad') -match 'smtp:dom@patchworklabs.org')
+
+# Bad data: an alias with an @ or a capital, aliases with mail, and aliases
+# on an account with no patchworklabs.org UPN. Reported, nothing written.
+$bad = New-OrgJson { param($o)
+    ($o.users | Where-Object { $_.sam -eq 'mayonej' }).aliases += 'jasper@hackboston.dev'
+    ($o.users | Where-Object { $_.sam -eq 'klukask' }).aliases += 'Kieran.K'
+    ($o.users | Where-Object { $_.sam -eq 'petrarcad' }) | Add-Member -NotePropertyName mail -NotePropertyValue 'dominic@patchworklabs.org'
+    ($o.users | Where-Object { $_.sam -eq 'cj' }) | Add-Member -NotePropertyName aliases -NotePropertyValue @('cj.organizer')
+    ($o.users | Where-Object { $_.sam -eq 'svc-weave-ldap' }) | Add-Member -NotePropertyName aliases -NotePropertyValue @('weave')
+}
+$before = Get-FakeADState
+$r = Converge Build -DataFile $bad
+Check 'bad aliases: reported, nothing changed' ((Get-FakeADState) -eq $before -and $r.Changes -eq 0 -and $r.Errors -eq 0 -and
+    $r.Output -match "REPORT\s+mayonej: alias 'jasper@hackboston.dev' is not a local part" -and
+    $r.Output -match "REPORT\s+klukask: alias 'Kieran.K' is not a local part" -and
+    $r.Output -match 'REPORT\s+petrarcad: "aliases" sets mail to the UPN, so remove "mail"' -and
+    $r.Output -match 'REPORT\s+cj: "aliases" is only for a person with a patchworklabs.org UPN' -and
+    $r.Output -match 'REPORT\s+svc-weave-ldap: "aliases" is only for a person with a patchworklabs.org UPN')
 
 Remove-Item -Recurse -Force $logDir
 if ($script:failed) { Write-Host "$script:failed checks failed"; exit 1 }

@@ -51,8 +51,9 @@
 #      cd secrets && agenix -e krater-staging-partner-sites.age
 #      Write {"sites": [<the entry>]}, with the site's timezone and windows.
 #   3. git add the file, commit and merge.
-# To turn both off, delete the .age file once no partner job runs. To end one
-# site, give its entry "ended": true.
+# To turn both off, delete the .age file once no partner job runs. After the
+# deploy, run `sudo rm /run/krater/partner-sites.json` on weft: agenix leaves a
+# `symlink = false` file behind. To end one site, give its entry "ended": true.
 #
 # Project secrets (a member's HF_TOKEN for their jobs) need
 # secrets/krater-staging-project-secrets-key.age: one Fernet key per line,
@@ -166,7 +167,7 @@ in
       # Mounted in Krater's containers, so it belongs to the image's user (uid
       # 999), and is a real file at a fixed path, not the usual /run/agenix
       # symlink, whose target changes on each activation. Only root can enter
-      # /run/krater.
+      # /run/krater (krater-run-dir, below).
       krater-staging-partner-sites = {
         file = partnerSitesFile;
         path = "/run/krater/partner-sites.json";
@@ -176,6 +177,16 @@ in
       };
     })
   ];
+
+  # agenix would make /run/krater 0755 after a reboot, and it stays so until a
+  # Krater unit starts. Make it root's own before agenix writes the sites file.
+  system.activationScripts = lib.mkIf hasPartnerSites {
+    krater-run-dir = {
+      text = "install -d -m 0700 -o root -g root /run/krater";
+      deps = [ "specialfs" ];
+    };
+    agenixInstall.deps = [ "krater-run-dir" ];
+  };
 
   # The units read their env file only when they start, and the file's path
   # never changes, so a new secret alone restarts nothing. Restart them when
@@ -302,6 +313,12 @@ in
       # to production Stash. Stash takes them only while Krater's Weave app
       # allows the `stash` scope; until then they wait in stash_archives.
       KRATER_STASH_URL = "https://stash-staging.patchworklabs.org";
+    }
+    // lib.optionalAttrs hasPartnerSites {
+      # SIFs share the 16 volumes above with the jobs' checkpoints and outputs.
+      # Krater stores an image only while the store stays under 30% (4.8 GB),
+      # so images can't use up the volumes of the compute bucket.
+      KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "70";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL names hem by its tailnet name

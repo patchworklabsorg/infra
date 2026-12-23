@@ -173,6 +173,25 @@ let
     envArgs appEnv
     + lib.optionalString partnerOn " --mount type=bind,source=${cfg.compute.partnerSitesFile},target=${partnerSitesMount},readonly";
 
+  # Run before a release starts. With partner compute it also reads the sites file strictly: a running Krater only
+  # logs an error in it, and treats every job of that site as gone. The journal gets no text from the file, which
+  # Krater's messages may quote.
+  settingsCheck = lib.escapeShellArg (
+    "from krater.config import get_settings; get_settings()"
+    + lib.optionalString partnerOn (
+      "\n"
+      + ''
+        import sys
+        from krater.partner.sites import load
+        try:
+            load(get_settings().partner_sites_file)
+        except Exception as exc:
+            safe = ("can't read the partner sites file", "the partner sites file isn't JSON")
+            why = str(exc) if str(exc).startswith(safe) else "an entry in the partner sites file is wrong"
+            sys.exit(f"{why}. To see all of it, check the file by hand: python -m krater.partner.sites new FILE")''
+    )
+  );
+
   # Writes /run/<prefix>/<name>.env with only the listed keys of the env file, renamed `from` -> `to`.
   writeEnvScript =
     name: pairs:
@@ -406,7 +425,7 @@ let
         --env-file ${envDir}/app.env \
         ${appArgs} \
         "$image" \
-        python -c 'from krater.config import get_settings; get_settings()'; then
+        python -c ${settingsCheck}; then
         echo "${prefix}: the settings are not valid (see the error above). Fix ${cfg.environmentFile} or the module options." >&2
         exit 1
       fi
@@ -1080,7 +1099,7 @@ in
                     --env-file ${envDir}/app.env \
                     ${appArgs} \
                     "$image" \
-                    python -c 'from krater.config import get_settings; get_settings()'; then
+                    python -c ${settingsCheck}; then
                     echo "${prefix}: the settings are not valid (see the error above). Fix ${cfg.environmentFile} or the module options." >&2
                     exit 1
                   fi

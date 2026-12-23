@@ -16,10 +16,12 @@
 # and deploy alastor.
 { config, ... }:
 let
-  # AD as the password store (weave repo, docs/ACTIVE_DIRECTORY.md). Both
-  # instances use the same account, DCs and mounts. When AD does not answer,
-  # only password sign-in stops: email links and passkeys do not need it, and
-  # no unit waits for a DC.
+  # AD as the password store (weave repo, docs/ACTIVE_DIRECTORY.md), for
+  # production only. svc-weave-ldap can reset the password of each staff
+  # person, so staging must not hold its password. Staging gets AD again when
+  # it has its own account with rights on test accounts only. When AD does not
+  # answer, only password sign-in stops: email links and passkeys do not need
+  # it, and no unit waits for a DC.
   ad = {
     env = {
       AD_ENABLED = "true";
@@ -122,9 +124,7 @@ in
         MAIL_DOMAIN = "sandbox.patchworklabs.org";
         # The identity team's channel in the sandbox Slack workspace.
         SLACK_IDENTITY_CHANNEL = "C0CG4N1BCBF";
-      }
-      // ad.env;
-      inherit (ad) extraHosts volumes;
+      };
     };
   };
 }

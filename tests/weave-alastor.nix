@@ -1,6 +1,6 @@
 # Evaluates nixosModules.weave-alastor on a minimal host and checks the AD
-# settings: the DC host entries, the mounts and the AD env reach web and
-# worker, and no unit needs a DC to start. No VM: the containers need ghcr
+# settings: the DC host entries, the mounts and the AD env reach production
+# web and worker, none of them reach staging, and db:prepare does not get them. No VM: the containers need ghcr
 # and the DCs.
 #   nix build .#checks.<system>.weave-alastor
 {
@@ -54,8 +54,8 @@ pkgs.runCommand "weave-alastor" { } ''
     fi
   }
 
-  # Production and staging: web and worker get the AD settings.
-  for f in ${svc.weave-web.serviceConfig.ExecStart} ${svc.weave-worker.serviceConfig.ExecStart} ${svc.weave-staging-web.serviceConfig.ExecStart} ${svc.weave-staging-worker.serviceConfig.ExecStart}; do
+  # Production: web and worker get the AD settings.
+  for f in ${svc.weave-web.serviceConfig.ExecStart} ${svc.weave-worker.serviceConfig.ExecStart}; do
     grep -F -- "--add-host loom.patchwork.internal:100.75.125.1 " $f
     grep -F -- "--add-host spindle.patchwork.internal:100.108.7.59 " $f
     grep -F -- "--volume /run/weave-ad:/run/weave/ad:ro " $f
@@ -74,9 +74,15 @@ pkgs.runCommand "weave-alastor" { } ''
   # db:prepare does not talk to AD: no mounts, so no bind password. The
   # start of Weave then does not depend on a DC, and email links and
   # passkeys work when both DCs are down.
-  for f in ${prepare "weave-web"} ${prepare "weave-staging-web"}; do
-    absent '--volume' $f
+  absent '--volume' ${prepare "weave-web"}
+  absent '--add-host' ${prepare "weave-web"}
+
+  # Staging: none of it. The password of svc-weave-ldap must not reach it.
+  for f in ${prepare "weave-staging-web"} ${svc.weave-staging-web.serviceConfig.ExecStart} ${svc.weave-staging-worker.serviceConfig.ExecStart}; do
     absent '--add-host' $f
+    absent '/run/weave/' $f
+    absent '/run/weave-ad' $f
+    absent 'AD_' $f
   done
 
   # The chain in the store is the forest chain: issuing CA and root.

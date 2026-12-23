@@ -421,7 +421,7 @@ The issuer is `CN=Patchwork-Issuing-CA` (bobbin, valid until 2031-08-01). Its is
 2. Give Weave that file as its LDAPS trust list, with host name checks on.
 3. Connect to `loom.patchwork.internal` and `spindle.patchwork.internal` by name, not by IP address, and not by `patchwork.internal`. The certificates have no other name. Weave runs in Docker containers on alastor, and a container does not read `/etc/hosts` of the host. So map the two names to the tailnet addresses of the DCs in the Weave module (`--add-host` on the web and worker containers), not with `networking.hosts`.
 
-Weave does this in `hosts/alastor/weave.nix`: the `ad` block gives production and staging the env, `extraHosts` and `volumes`. `tests/weave-alastor.nix` checks that the settings reach the web and worker containers. If a DC joins the tailnet again, its address changes: read it with `tailscale ip -4 loom` and change `extraHosts`. Roll-out, linking and roll-back are in "Turn on AD in production Weave" below.
+Weave does this in `hosts/alastor/weave.nix`: the `ad` block gives production the env, `extraHosts` and `volumes`. Staging has no AD: `svc-weave-ldap` can reset the password of each staff person, so staging must not hold its password. To test AD on staging again, make a second account with rights on test accounts only. `tests/weave-alastor.nix` checks that the settings reach production web and worker only. If a DC joins the tailnet again, its address changes: read it with `tailscale ip -4 loom` and change `extraHosts`. Roll-out, linking and roll-back are in "Turn on AD in production Weave" below.
 
 ### Network
 
@@ -456,7 +456,7 @@ A merge changes nothing on alastor. alastor changes when `patchwork-infra` in `j
 alastor has little free memory. Each `bin/rails` command starts one more copy of Weave (about 300 MB). Run one at a time, and wait until it ends.
 
 1. Update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute.
-2. On alastor: `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`.
+2. On alastor, remove the old copy of the password that staging used: `sudo rm -r /run/weave-staging-ad`. A reboot removes it too. Then run `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`.
 3. Make sure that each admin can sign in without a password first: a passkey, or an email link and the second factor.
 4. Link one person. Start without `CONFIRM`: it shows the AD account and changes nothing. Compare the DN and the `objectGUID` with `Get-ADUser -LDAPFilter '(employeeID=<id>)' -Properties employeeID`.
 

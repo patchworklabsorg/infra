@@ -223,8 +223,8 @@ let
       && !prod.patchwork.services.krater-production.compute.definitionFiles
       && !(prod.patchwork.services.krater-production.extraEnv ? KRATER_COMPUTE_IMAGE_RESERVE_PERCENT);
     "storage volume limit" =
-      on.patchwork.services.krater.storage.maxVolumes == 16
-      && prod.patchwork.services.krater-production.storage.maxVolumes == 50;
+      on.patchwork.services.krater.storage.maxVolumes == 150
+      && prod.patchwork.services.krater-production.storage.maxVolumes == 250;
     # Each of these follows the switch file: on and off are both valid states.
     "krater is on skein only with the switch" =
       (skein.config.patchwork.centralDb.apps ? krater) == switchFile;

@@ -261,15 +261,15 @@ in
     storage.domain = "krater-staging-storage.patchworklabs.org";
     # weft's disk holds the system, two SeaweedFS stores (staging and
     # production), two image repositories (krater, krater-prod) and the shared
-    # BuildKit cache. Staging's store gets at most 16 volumes of 1 GB;
-    # production's gets 50 (below). SeaweedFS gives each bucket 7 volumes on
-    # its first write, so 8 left none for the second bucket: with compute on,
-    # every upload to krater-compute (job outputs, checkpoints, inputs) failed
-    # with a 500 while the screenshot bucket held 7. 16 fits both buckets
-    # (14) with room for one to grow. Cloudflare in front of alastor caps each
+    # BuildKit cache. Staging's store gets at most 150 volumes of 1 GB, for the
+    # checkpoints of tests on several machines; production's gets 250 (below).
+    # Together they leave 100 GB of the 500 GB disk for the rest. Once a store
+    # has all its volumes and they are full, every upload to it fails with a
+    # 500. SeaweedFS gives each bucket 7 volumes on its first write, so never
+    # go below 16 for the two buckets. Cloudflare in front of alastor caps each
     # request body at 100 MB, so one upload through the public hostname cannot
     # be larger than that.
-    storage.maxVolumes = 16;
+    storage.maxVolumes = 150;
 
     # Krater Compute (see the comment at the top), with staging's own Vast key,
     # not production's, for Adam's test runs. The label prefix must be unique
@@ -318,8 +318,8 @@ in
       KRATER_STASH_URL = "https://stash-staging.patchworklabs.org";
     }
     // lib.optionalAttrs hasPartnerSites {
-      # SIFs share the 16 volumes above with the jobs' checkpoints and outputs.
-      # Krater stores an image only while the store stays under 30% (4.8 GB),
+      # SIFs share the 150 volumes above with the jobs' checkpoints and outputs.
+      # Krater stores an image only while the store stays under 30% (45 GB),
       # so images can't use up the volumes of the compute bucket.
       KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "70";
     };
@@ -401,10 +401,11 @@ in
 
     domain = "krater.patchworklabs.org";
     storage.domain = "krater-storage.patchworklabs.org";
-    # At most 50 volumes of 1 GB: room for one project's whole default
-    # storage quota (50 GB) of checkpoints and outputs, plus gallery images.
-    # weft's root filesystem must keep that much free (`df -h /`).
-    storage.maxVolumes = 50;
+    # At most 250 volumes of 1 GB: room for a few projects' whole default
+    # storage quota (50 GB) of checkpoints and outputs, plus gallery images. It
+    # was 50, and one project filled it (2026-12). weft's root filesystem must
+    # keep that much free (`df -h /`): grow the disk before this number.
+    storage.maxVolumes = 250;
 
     # Compute rents on Vast with production's own key, not staging's. The
     # scheduler destroys any instance under this prefix that it does not know,

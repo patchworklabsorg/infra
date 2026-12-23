@@ -86,13 +86,14 @@ variable "vms" {
       disk_gb   = 20
       ip        = "10.90.3.60"
     }
-    # Krater: two SeaweedFS stores (production's up to 50 GB of members'
-    # checkpoints and outputs), two image repositories and the BuildKit cache.
+    # Krater: two SeaweedFS stores of checkpoints and outputs (up to 250 GB
+    # for production and 150 GB for staging, hosts/weft/krater.nix), two image
+    # repositories and the BuildKit cache.
     weft = {
       vmid      = 361
       memory_mb = 4096
       cores     = 2
-      disk_gb   = 100
+      disk_gb   = 500
       ip        = "10.90.3.61"
     }
     # Stash: the archive. More disk than the others, because the archived files live on it.

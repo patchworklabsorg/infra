@@ -67,7 +67,7 @@ The Windows hosts are managed by Ansible (`ansible/`):
 | `bobbin` | 312 | 10.90.3.12 | Issuing CA |
 | `shuttle` | 314 | 10.90.3.14 | NPS / RADIUS |
 
-hem, batting and weft are built (2026-10-21 and 2026-10-22). weft has 4 GB and a 40 GB disk, because Krater builds its image on the host and runs SeaweedFS.
+hem, batting and weft are built (2026-10-21 and 2026-10-22). weft has 4 GB and a 500 GB disk, because Krater builds its image on the host and runs SeaweedFS.
 
 ```mermaid
 flowchart LR

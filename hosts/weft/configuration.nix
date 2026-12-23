@@ -1,4 +1,4 @@
-# weft — Krater host (pve01 VMID 361, 10.90.3.61, 4 GB, 100 GB disk)
+# weft — Krater host (pve01 VMID 361, 10.90.3.61, 4 GB, 500 GB disk)
 #
 # One app per VM. Sudo and the docker group are root here, so only the
 # break-glass admins (modules/common) and lnx-weft-admins get them. Only this
@@ -80,7 +80,7 @@ in
   # zram gives room for a build without the OOM killer.
   zramSwap.enable = true;
 
-  # The disk is 100 GB (terraform/proxmox/variables.tf; it was 40 GB at the
+  # The disk is 500 GB (terraform/proxmox/variables.tf; it was 40 GB at the
   # install). Proxmox grows the virtual disk in place, but the GPT root
   # partition and its ext4 keep their old size until these run: on each boot,
   # growpart grows the root partition to the end of the disk, then

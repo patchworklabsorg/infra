@@ -428,6 +428,9 @@ let
       edgeOff.systemd.timers.krater-edge-ping.timerConfig.OnCalendar == "minutely"
       && lib.hasInfix "krater-staging.patchworklabs.org/healthz/edge" edgeOff.systemd.services.krater-edge-ping.script
       && !(lib.hasInfix "//krater.patchworklabs.org" edgeOff.systemd.services.krater-edge-ping.script);
+    # Without it, a deploy that restarts Traefik on alastor can roll back.
+    "edge ping retries before it fails" =
+      lib.hasInfix "--retry-all-errors" edgeOff.systemd.services.krater-edge-ping.script;
     # Krater can't say it's down: alastor's ping does, once its webhook is set.
     "edge alert off without its webhook" =
       edgeOff.patchwork.edge.kraterEdgeAlertWebhookFile == null

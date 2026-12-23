@@ -148,6 +148,9 @@ in
         };
         # Every URL, even after one fails: staging and production are separate.
         # A failed Slack post doesn't fail the unit, and doesn't stop the count.
+        # The retries outlast a restart of Traefik here: a deploy that restarts it
+        # sees a failed unit otherwise, and rolls back. They stop early enough that
+        # two dead URLs still fit in the minute. No retry after a 20 s timeout.
         script = ''
           status=0
           say() {
@@ -161,7 +164,7 @@ in
             host=''${host%%/*}
             file="$STATE_DIRECTORY/$host"
             failed=$(cat "$file" 2>/dev/null || echo 0)
-            if curl -fsS -o /dev/null --max-time 20 "$url"; then
+            if curl -fsS -o /dev/null --max-time 20 --retry 4 --retry-delay 5 --retry-max-time 20 --retry-all-errors "$url"; then
               if [ "$failed" -ge ${toString alertAfter} ]; then
                 say ":white_check_mark: alastor reaches $host again, after $failed minutes without an answer."
               fi

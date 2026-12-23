@@ -124,7 +124,7 @@ The host name comes from `networking.hostName`. The option `patchwork.banner.art
 
 The lab hosts follow `main` of this repo. Every 5 minutes, `patchwork-upgrade.timer` reads the head of `main`. If the host runs another revision and CI (`.github/workflows/ci.yml`) passed on that commit, the host builds the commit and switches to it (`modules/auto-upgrade`). So a merged PR reaches every lab host a few minutes after CI passes. A red `main` stops every host. alastor is not a lab host. It follows `jaspermayone/infra` (see "Weave on alastor").
 
-Krater staging also follows `main` of `patchworklabsorg/krater`. `krater-follow.timer` on weft reads the head of `main` every 5 minutes. When all of the commit's GitHub checks passed, it builds the commit and restarts Krater staging. Krater production does not follow a branch.
+Krater staging also follows `main` of `patchworklabsorg/krater`. `krater-follow.timer` on weft reads the head of `main` every 5 minutes. When all of the commit's GitHub checks passed, it builds the commit and restarts Krater staging. Krater production follows the `production` branch in the same way (`krater-prod-follow.timer`). To ship, a Krater admin moves that branch to a commit of `main`.
 
 ```mermaid
 flowchart LR
@@ -218,28 +218,30 @@ Before Krater staging runs: `bin/new-krater-secrets staging` (writes `krater-sta
 
 ## Stash events to Krater
 
-Stash (hank) sends signed events to Krater (weft) when an archive or a follow changes. The contract is `docs/api.md` in `patchworklabsorg/stash`, "Events". Staging is on. Production is off.
+Stash (hank) sends signed events to Krater (weft) when an archive or a follow changes. The contract is `docs/api.md` in `patchworklabsorg/stash`, "Events". Staging and production are on, each with its own secret, client id and URL.
 
 The events go to the public name of Krater (`POST /stash/events`), through alastor. The signature is the only access check on that path.
 
-| Item | Staging |
-|---|---|
-| Secret | `secrets/stash-krater-events-staging.age` (recipients: jsp, hank, weft). One value under two names: `EVENTS_KRATER_SECRET` for Stash and `KRATER_STASH_EVENTS_SECRET` for Krater |
-| Stash, web and worker | `staging.extraEnvironmentFiles` and the `EVENTS_*` lines of `staging.extraEnv` in `hosts/hank/stash.nix` |
-| Krater, portal only | `webEnvironmentFiles` in `hosts/weft/krater.nix` |
+| Item | Staging | Production |
+|---|---|---|
+| Secret (recipients: jsp, hank, weft) | `secrets/stash-krater-events-staging.age` | `secrets/stash-krater-events.age` |
+| Stash, web and worker (`hosts/hank/stash.nix`) | `staging.extraEnvironmentFiles`, and the `EVENTS_*` lines of `staging.extraEnv` | `extraEnvironmentFiles`, and the `EVENTS_*` lines of `extraEnv` |
+| Krater, portal only (`hosts/weft/krater.nix`) | `webEnvironmentFiles` of `krater` | `webEnvironmentFiles` of `krater-production` |
 
-Without the secret, Krater answers 404. Stash tries an event again for about 23 hours, then it gives up. Turn on the Krater side less than a day after the Stash side. The state of the events is on `/admin/events` in Stash.
+Each secret file holds one value under two names: `EVENTS_KRATER_SECRET` for Stash and `KRATER_STASH_EVENTS_SECRET` for Krater.
 
-To turn production on, after staging works:
+To check one environment, send an unsigned request to `https://<krater host>/stash/events`:
 
-1. Release the Krater version that has `POST /stash/events` to production.
-2. Write the secret: `nix develop -c bin/new-stash-krater-events-secret production`. It writes `secrets/stash-krater-events.age`. The recipients are in `secrets.nix` already.
-3. In `hosts/weft/krater.nix`, do the same for `krater-production` as for staging: the `age.secrets` entry, `webEnvironmentFiles`, and the hash of the file in `krater-prod-web.restartTriggers`.
-4. In `hosts/hank/stash.nix`, do the same for production: the `age.secrets` entry, `extraEnvironmentFiles`, the hash of the file in the restart triggers of `stash-web` and `stash-worker`, and the three `EVENTS_*` lines in `extraEnv`. Use `productionWeaveClientId` and `https://krater.patchworklabs.org/stash/events`.
-5. In `tests/krater-weft.nix`, replace the check "no production events yet" and the `absent krater` lines with the production checks.
-6. Merge. hank restarts Stash production, and weft restarts Krater production. The Stash restart also pulls the newest `stash:main` image, runs its migrations and stops the captures that run. Krater production is down for a short time, unless blue/green is on for it.
+- `POST` gives 401: Krater takes events. 404: Krater has no secret, or its version is too old.
+- `GET` gives 405: the Krater version has the endpoint. 404: the version is too old.
 
-To rotate a secret, delete its `.age` file, run the script again, and merge. hank and weft switch at different times. Krater refuses the events between the two, and Stash tries them again.
+The state of each event is on `/admin/events` in Stash. When a delivery fails, Stash tries again for about 23 hours, then it gives up.
+
+To turn the events of one environment off, delete its three `EVENTS_*` lines in `hosts/hank/stash.nix` and the checks for them in `tests/krater-weft.nix`, and merge. Stash then makes no new events, and Krater learns of changes from its poll.
+
+To rotate a secret, delete its `.age` file, run `nix develop -c bin/new-stash-krater-events-secret staging` (or `production`), and merge. hank and weft switch at different times. Krater refuses the events between the two, and Stash tries them again.
+
+A change to the Stash side restarts Stash web and worker. The start pulls the newest `stash:main` image and runs its migrations, and the captures that run stop. A new secret also replaces the Krater portal with no gap and restarts its worker.
 
 ## Quilt on batting
 

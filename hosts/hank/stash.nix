@@ -31,7 +31,12 @@
       file = ../../secrets/stash-staging-env.age;
       mode = "400";
     };
-    # EVENTS_KRATER_SECRET. weft loads the same file (../weft/krater.nix).
+    # EVENTS_KRATER_SECRET, one file for each environment. weft loads the same
+    # files (../weft/krater.nix).
+    stash-krater-events = {
+      file = ../../secrets/stash-krater-events.age;
+      mode = "400";
+    };
     stash-krater-events-staging = {
       file = ../../secrets/stash-krater-events-staging.age;
       mode = "400";
@@ -47,12 +52,19 @@
   systemd.services =
     let
       prod = builtins.hashFile "sha256" ../../secrets/stash-env.age;
+      prodEvents = builtins.hashFile "sha256" ../../secrets/stash-krater-events.age;
       staging = builtins.hashFile "sha256" ../../secrets/stash-staging-env.age;
       stagingEvents = builtins.hashFile "sha256" ../../secrets/stash-krater-events-staging.age;
     in
     {
-      stash-web.restartTriggers = [ prod ];
-      stash-worker.restartTriggers = [ prod ];
+      stash-web.restartTriggers = [
+        prod
+        prodEvents
+      ];
+      stash-worker.restartTriggers = [
+        prod
+        prodEvents
+      ];
       stash-staging-web.restartTriggers = [
         staging
         stagingEvents
@@ -71,7 +83,17 @@
     # Stash here. The ports are per host, so this is only for the humans.
     port = 3007;
     environmentFile = config.age.secrets.stash-env.path;
+    extraEnvironmentFiles = [ config.age.secrets.stash-krater-events.path ];
     dataDir = "/data/stash";
+    # Signed events to Krater production (docs/deploy.md of Stash, "Events to
+    # patch apps"). Never name Krater staging here. The client id is
+    # productionWeaveClientId in ../weft/krater.nix, and it is not secret. The
+    # check krater-weft fails when the id or the URL is not Krater production's.
+    extraEnv = {
+      EVENTS_CLIENTS = "krater";
+      EVENTS_KRATER_CLIENT_ID = "GwmIPZenHuqRjUjawfJyDYceEcdXDJibTbmEEkuRJDU";
+      EVENTS_KRATER_URL = "https://krater.patchworklabs.org/stash/events";
+    };
 
     # stash-staging.patchworklabs.org: RAILS_ENV=staging, its own data dir,
     # patchwork_central on hem:5432, Weave staging. Deploy a new image with

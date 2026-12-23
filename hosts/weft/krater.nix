@@ -81,9 +81,10 @@ let
 
   envFile = ../../secrets/krater-staging-env.age;
   enable = stagingWeaveClientId != "" && builtins.pathExists envFile;
-  # The secret that signs Stash staging's events to Krater staging. hank loads
-  # the same file (../hank/stash.nix).
+  # The secrets that sign Stash's events to Krater, one for each environment.
+  # hank loads the same files (../hank/stash.nix).
   stashEventsFile = ../../secrets/stash-krater-events-staging.age;
+  prodStashEventsFile = ../../secrets/stash-krater-events.age;
 
   production = import ./krater-production.nix;
   prodEnvFile = ../../secrets/krater-env.age;
@@ -119,6 +120,10 @@ in
       };
       krater-vast-key = {
         file = ../../secrets/krater-vast-key.age;
+        mode = "400";
+      };
+      stash-krater-events = {
+        file = prodStashEventsFile;
         mode = "400";
       };
     })
@@ -167,7 +172,11 @@ in
       in
       {
         krater-prod-storage.restartTriggers = [ hash ];
-        krater-prod-web.restartTriggers = [ hash ];
+        # The portal only, as on staging below.
+        krater-prod-web.restartTriggers = [
+          hash
+          (builtins.hashFile "sha256" prodStashEventsFile)
+        ];
         krater-prod-worker.restartTriggers = [ hash ];
       }
     ))
@@ -356,6 +365,9 @@ in
     # Fernet keys for project secrets, one per line, newest first. A backup is
     # in 1Password (Patchwork Labs, "Krater production Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-project-secrets-key.path;
+
+    # KRATER_STASH_EVENTS_SECRET, as on staging, with production's own value.
+    webEnvironmentFiles = [ config.age.secrets.stash-krater-events.path ];
 
     # The Ganymede Review app in the Patchwork workspace. Channel ids aren't
     # secret; the bot token and signing secret are in krater-env.age.

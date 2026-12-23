@@ -232,7 +232,7 @@ Each secret file holds one value under two names: `EVENTS_KRATER_SECRET` for Sta
 
 To check one environment, send an unsigned request to `https://<krater host>/stash/events`:
 
-- `POST` gives 401: Krater takes events. 404: Krater has no secret, or its version is too old.
+- `POST` gives 401: Krater has the endpoint and a secret, but this does not show that Stash has the same one. A delivered event does. 404: Krater has no secret, or its version is too old.
 - `GET` gives 405: the Krater version has the endpoint. 404: the version is too old.
 
 The state of each event is on `/admin/events` in Stash. When a delivery fails, Stash tries again for about 23 hours, then it gives up.

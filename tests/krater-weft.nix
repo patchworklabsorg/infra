@@ -174,7 +174,25 @@ let
       hank.config.age.secrets.stash-krater-events.file == prod.age.secrets.stash-krater-events.file
       && stash.extraEnvironmentFiles == [ "/run/agenix/stash-krater-events" ]
       && kraterProd.webEnvironmentFiles == [ "/run/agenix/stash-krater-events" ];
-    # A staging event must never count in production, or the reverse.
+    # A new secret must reach both sides. A side that does not restart keeps the old one, and
+    # Krater then refuses every event.
+    "a new events secret restarts both sides" =
+      let
+        restartsWith =
+          file: units: lib.all (u: lib.elem (builtins.hashFile "sha256" file) u.restartTriggers) units;
+      in
+      restartsWith ../secrets/stash-krater-events.age [
+        stashSvc.stash-web
+        stashSvc.stash-worker
+        pvc.krater-prod-web
+      ]
+      && restartsWith ../secrets/stash-krater-events-staging.age [
+        stashSvc.stash-staging-web
+        stashSvc.stash-staging-worker
+        svc.krater-web
+      ];
+    # A staging event must never count in production, or the reverse. The hashes catch a copied
+    # file only: the same value encrypted again has another hash.
     "staging and production share no events setting" =
       let
         files = hank.config.age.secrets;

@@ -749,8 +749,8 @@ Check 'shared address in org.json: both users reported' ($r.Errors -eq 0 -and
     $r.Output -match 'REPORT\s+klukask: address sidwaa@patchworklabs.org is also an address of adam.sidwa in org.json' -and
     $r.Output -match 'REPORT\s+adam.sidwa: address sidwaa@patchworklabs.org is also an address of klukask in org.json' -and
     $r.Output -match 'REPORT\s+petrarcad: address dom@patchworklabs.org is also an address of svc-service in org.json' -and
-    @([regex]::Matches($r.Output, 'REPORT\s+\S+: Nothing changed for this user')).Count -eq 4)
-Check 'shared address in org.json: nothing changes for those users, also not the title' ($r.Changes -eq 1 -and (U 'klukask').title -eq 'Treasurer & Secretary' -and
+    @([regex]::Matches($r.Output, 'REPORT\s+\S+: No attribute was changed for this user')).Count -eq 4)
+Check 'shared address in org.json: no attribute changes for those users, also not the title' ($r.Changes -eq 1 -and (U 'klukask').title -eq 'Treasurer & Secretary' -and
     (Proxies 'mayonej') -ceq $jasperProxies -and (Proxies 'petrarcad') -notmatch 'jsp' -and (Proxies 'klukask') -notmatch 'sidwaa' -and
     (Proxies 'adam.sidwa') -ceq 'SMTP:sidwaa@patchworklabs.org,smtp:adam.sidwa@patchworklabs.org')
 Set-ADUser -Identity 'svc-service' -Clear mail
@@ -807,9 +807,9 @@ Set-Attrs $contact @{ mail = 'jsp@patchworklabs.org' }
 $list = Add-FakeObject "CN=old list,CN=Users,$dom" 'group' @{ Sam = 'old-list'; Scope = 'Global' }
 Set-Attrs $list @{ proxyAddresses = @('smtp:klukask@patchworklabs.org', 'smtp:dom@patchworklabs.org') }
 $r = Converge Build
-Check 'first run with a held alias: the UPN does not move, nothing changes for the user' ($r.Errors -eq 0 -and
+Check 'first run with a held alias: the UPN does not move, no attribute changes for the user' ($r.Errors -eq 0 -and
     $r.Output -match "REPORT\s+mayonej: address jsp@patchworklabs.org belongs to old contact \(CN=old contact,CN=Users,$dom\)" -and
-    $r.Output -match 'REPORT\s+mayonej: Nothing changed for this user' -and
+    $r.Output -match 'REPORT\s+mayonej: No attribute was changed for this user' -and
     (U 'mayonej').userPrincipalName -eq 'jasper@patchworklabs.org' -and (U 'mayonej').mail -eq 'jasper@patchworklabs.org' -and
     $null -eq (U 'mayonej').proxyAddresses -and (U 'mayonej').title -eq 'Founder')
 Check 'first run with the new primary address held by a group: the UPN does not move' (
@@ -821,6 +821,20 @@ $contact.Attrs.Clear(); $list.Attrs.Clear()
 $r = Converge Build
 Check 'addresses free: the UPN, mail and proxyAddresses move in one run' ($r.Errors -eq 0 -and (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and
     (Proxies 'mayonej') -match 'smtp:jasper@patchworklabs.org' -and (U 'klukask').userPrincipalName -eq 'klukask@patchworklabs.org' -and [bool](U 'petrarcad'))
+
+# A suspended person who still has "aliases" in org.json: the disable must
+# happen, and the addresses in AD stay.
+$suspended = New-OrgJson { param($o)
+    $k = $o.users | Where-Object { $_.sam -eq 'klukask' }
+    $k.kind = 'disabled'; $k.ou = 'Disabled'
+    foreach ($g in $o.roleGroups) { $g.members = @($g.members | Where-Object { $_ -ne 'klukask' }) }
+}
+Enable-FakeUser 'klukask'
+$kProxies = Proxies 'klukask'
+$r = Converge Build -DataFile $suspended
+Check 'a suspended person with aliases is disabled, leaves the groups and keeps the addresses in AD' ($r.Errors -eq 0 -and -not (U 'klukask').Enabled -and
+    -not ((MembersOf 'board') -contains 'klukask') -and (Proxies 'klukask') -ceq $kProxies -and $kProxies -match 'smtp:kieran@' -and
+    $r.Output -notmatch 'REPORT\s+klukask: [^\n]*(aliases|attribute)')
 
 Remove-Item -Recurse -Force $logDir
 if ($script:failed) { Write-Host "$script:failed checks failed"; exit 1 }

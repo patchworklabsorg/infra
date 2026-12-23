@@ -64,13 +64,15 @@ let
     ++ lib.optionals (upnOf u != null) (
       [ (upnOf u) ] ++ map (a: "${toString a}@${suffixOf u}") (aliasesOf u)
     );
-  addresses = map lib.toLower (lib.concatMap addressesOf org.users);
+  # Unique for each user: a mail or an alias that is the user's own UPN is
+  # one address, not two.
+  addresses = lib.concatMap (u: lib.unique (map lib.toLower (addressesOf u))) org.users;
   addressErrors =
     lib.concatMap (
       u:
       lib.optional (!builtins.isList u.aliases) "${u.sam}: aliases must be a list"
       ++ lib.optional (
-        u.kind != "person" || suffixOf u != org.upnSuffix
+        u.kind != "disabled" && (u.kind != "person" || suffixOf u != org.upnSuffix)
       ) "${u.sam}: aliases is only for a person with a ${org.upnSuffix} UPN. A sponsored project keeps its mail on Google and must not get proxyAddresses."
       ++ lib.optional (u ? mail) "${u.sam}: aliases sets mail to the UPN, so remove mail"
       ++ map (a: "${u.sam}: alias ${toString a} must be the part before the @, in lower case") (
@@ -78,7 +80,7 @@ let
       )
     ) aliasUsers
     ++ lib.optional (dupes addresses != [ ])
-      "an email address (UPN or alias) is on two users, or twice on one user: ${toString (dupes addresses)}";
+      "an email address (UPN, alias or mail) is on two users: ${toString (dupes addresses)}";
 
   # Password policies. Every account that is not disabled must get a PSO
   # through a role group, so no account falls to the default by mistake.

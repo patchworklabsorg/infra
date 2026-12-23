@@ -72,9 +72,9 @@
     matter, the case does. It removes an SMTP address that is not in
     org.json and keeps a value of another type (x500, sip). An address that
     another user in org.json or another object in AD holds is reported, and
-    nothing is changed for that user: the UPN is the primary address, so it
-    must not move without the others. A user without "aliases" keeps the
-    mail and proxyAddresses it has.
+    no attribute is changed for that user: the UPN is the primary address,
+    so it must not move without the others. A user without "aliases", and
+    a disabled user, keep the mail and proxyAddresses they have.
 
     "weaveId" on a person is the Weave public id (PWL..., the OIDC sub).
     Build writes it to employeeID. A person without one is reported. A
@@ -648,11 +648,13 @@ function Sync-User($u) {
     # Email addresses, for Entra Connect. Only an entry with "aliases". The
     # UPN is the primary address, so a problem with one address stops the
     # whole user: a new UPN with the old mail and no aliases must not sync.
+    # A disabled entry is not checked: its addresses are not managed, and
+    # nothing must stop the disable below.
     $addresses = $null
-    if (Test-Field $u 'aliases') {
+    if ((Test-Field $u 'aliases') -and $u.kind -ne 'disabled') {
         $addresses = Get-WantedAddresses $u $upn $existing
         if (-not $addresses) {
-            Write-Report "$($u.sam): Nothing changed for this user. Fix org.json or the other account, then run Build again."
+            Write-Report "$($u.sam): No attribute was changed for this user. Fix org.json or the other account, then run Build again."
             return
         }
     }

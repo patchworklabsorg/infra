@@ -218,6 +218,8 @@ $sv = Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Service'
 Check 'PSO-Service' ($sv.MinPasswordLength -eq 32 -and $sv.LockoutThreshold -eq 0 -and (PsoSubjects 'PSO-Service') -eq 'service-accounts')
 $st = Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff'
 Check 'PSO-Staff' ($st.MinPasswordLength -eq 14 -and $st.LockoutThreshold -eq 10 -and (PsoSubjects 'PSO-Staff') -eq 'all-staff')
+# The AD default is 1 day. It stops a person who wants to replace a temporary password.
+Check 'PSO-Staff has no minimum password age' ($st.MinPasswordAge.Ticks -le 0)
 
 # Tiering
 $sddl = 'O:SYG:SYD:(XA;OICI;CR;;;WD;(@USER.ad://ext/AuthenticationSilo == "T0-Silo"))'
@@ -386,11 +388,12 @@ Check 'a managed account owned by svc-weave-ldap is reported' ($r.Errors -eq 0 -
 (Find-Fake 'sidwaa').Owner = $null
 
 # Drift: a changed PSO, an extra subject and an unknown PSO.
-Set-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff' -MinPasswordLength 8
+Set-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff' -MinPasswordLength 8 -MinPasswordAge ([TimeSpan]::FromDays(1))
 Add-ADFineGrainedPasswordPolicySubject -Identity 'PSO-Staff' -Subjects 'board'
 New-ADFineGrainedPasswordPolicy -Name 'PSO-Old' -Precedence 99
 $r = Converge Build
-Check 'PSO drift fixed' ((Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff').MinPasswordLength -eq 14 -and (PsoSubjects 'PSO-Staff') -eq 'all-staff' -and $r.Errors -eq 0)
+Check 'PSO drift fixed' ((Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff').MinPasswordLength -eq 14 -and
+    (Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff').MinPasswordAge.Ticks -le 0 -and (PsoSubjects 'PSO-Staff') -eq 'all-staff' -and $r.Errors -eq 0)
 Check 'unknown PSO reported, not deleted' ($r.Output -match 'PSO PSO-Old is in AD but not in org.json' -and (Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Old'))
 
 # Silo drift: enforce by hand, a changed lifetime and condition, an extra

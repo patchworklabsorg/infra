@@ -178,6 +178,8 @@ To go back: `Set-ADUser sidwaa -SamAccountName adam.sidwa` on loom, `mv /home/si
 
 Complexity is on for all policies. A lower precedence wins when two PSOs apply to one account. `PSO-Service` has no lockout, because a lockout would stop the service. A new rule applies at the next password change. It does not expire a password that exists.
 
+`PSO-Staff` has a minimum password age of 0 (`minPasswordAgeDays`), so a person can replace a temporary password immediately. The other policies do not set this key, and AD then uses its default of 1 day. A person with no minimum age can change the password 25 times in a row to use an old one again, so the history of 24 is a weaker rule for staff.
+
 A PSO applies to global groups, not to OUs. Each role group in `appliesTo` must be in `roleGroups`. The script removes a PSO subject that is not in `org.json`. It reports a PSO in AD that is not in `org.json`, and does not delete it.
 
 The `Default Domain Policy` GPO also holds the default domain settings. The DC applies the GPO again, and the GPO values replace the values that the script sets. Set the same values in the GPO (Computer Configuration, Policies, Windows Settings, Security Settings, Account Policies). If the GPO and `org.json` are different, each Build shows a change for the default domain policy.

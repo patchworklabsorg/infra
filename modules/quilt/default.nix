@@ -105,6 +105,8 @@ let
         # cancels this unit and nothing starts it again. With `wants` it starts,
         # fails and retries (Restart below). See patchworklabsorg/infra#140.
         wants = [ "docker.service" ];
+        # An explicit stop or restart of Docker still stops or restarts this unit.
+        partOf = [ "docker.service" ];
         wantedBy = [ "multi-user.target" ];
         # The worker restarts until the schema exists. Never stop retrying.
         startLimitIntervalSec = 0;
@@ -163,7 +165,10 @@ let
         ];
         # `systemctl restart <name>-web` restarts the worker too, after the
         # web server, so both run the same image.
-        partOf = [ "${name}-web.service" ];
+        partOf = [
+          "docker.service"
+          "${name}-web.service"
+        ];
         serviceConfig = {
           ExecStartPre = [
             pull

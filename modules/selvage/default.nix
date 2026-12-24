@@ -139,6 +139,8 @@ let
         # cancels this unit and nothing starts it again. With `wants` it starts,
         # fails and retries (Restart below). See patchworklabsorg/infra#140.
         wants = [ "docker.service" ];
+        # An explicit stop or restart of Docker still stops or restarts this unit.
+        partOf = [ "docker.service" ];
         wantedBy = [ "multi-user.target" ];
         # Until the env file decrypts on this host (its key must be a recipient),
         # the units do not start, instead of restarting and pulling every 10 s.
@@ -209,7 +211,10 @@ let
           "docker.service"
           "${name}-web.service"
         ];
-        partOf = [ "${name}-web.service" ];
+        partOf = [
+          "docker.service"
+          "${name}-web.service"
+        ];
         serviceConfig = {
           ExecStartPre = [
             checkEnv

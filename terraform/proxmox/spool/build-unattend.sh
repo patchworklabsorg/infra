@@ -26,7 +26,9 @@ GATEWAY="${GATEWAY:-10.90.3.1}"
 DNS1="${DNS1:-10.90.3.10}"
 DNS2="${DNS2:-10.90.3.11}"
 DNS_DOMAIN="${DNS_DOMAIN:-patchwork.internal}"
-RDP_ALLOWED="${RDP_ALLOWED:-10.100.79.0/24}"
+# Comma-separated: the VPN clients, thimble (its NAT address for them) and the
+# home Jasper network.
+RDP_ALLOWED="${RDP_ALLOWED:-10.100.79.0/24,10.92.3.20,10.30.3.0/24}"
 OUT_DIR="${OUT_DIR:-$here/out}"
 ISO_NAME="${ISO_NAME:-autounattend.iso}"
 

@@ -45,7 +45,7 @@
       "division": "Operations", "department": "Governance", "title": "Treasurer & Secretary", "manager": null,
       "aliases": ["kieran", "kieran.klukas", "krn", "kieran.kluklas"] },
     { "sam": "petrarcad", "kind": "person", "weaveId": "PWL908148D41E", "ou": "Users/Board-Only", "givenName": "Dominic", "surname": "Petrarca",
-      "division": "Operations", "department": "Governance", "title": "Director", "manager": null,
+      "division": "Operations", "department": "Governance", "title": "Board Member", "manager": null,
       "aliases": ["dominic", "dominic.petrarca", "dom"] },
     { "sam": "cj", "kind": "person", "ou": "Users/Sponsored-Projects/HackBoston",
       "division": "Sponsored Projects", "department": "HackBoston", "title": "Organizer", "manager": null },

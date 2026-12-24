@@ -46,7 +46,9 @@ let
     "worker unit exists" = units ? "quilt-worker.service";
     "worker is partOf web" = lib.hasInfix "PartOf=quilt-web.service" worker;
     "worker starts after web" = lib.hasInfix "quilt-web.service" (afterLines worker);
-    "web restarts on failure" = lib.hasInfix "Restart=on-failure" web;
+    "web always restarts" = lib.hasInfix "Restart=always" web;
+    # A failed Docker start at boot must not cancel the unit (#140).
+    "web does not require docker" = !(lib.hasInfix "Requires=docker.service" web);
     "staging web unit exists" = units ? "quilt-staging-web.service";
     "staging worker unit exists" = units ? "quilt-staging-worker.service";
     "staging worker is partOf staging web" =
@@ -56,7 +58,7 @@ let
     );
     "staging worker is not partOf production" =
       !(lib.hasInfix "PartOf=quilt-web.service" stagingWorker);
-    "staging web restarts on failure" = lib.hasInfix "Restart=on-failure" stagingWeb;
+    "staging web always restarts" = lib.hasInfix "Restart=always" stagingWeb;
   };
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
 in

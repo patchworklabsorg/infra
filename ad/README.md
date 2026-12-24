@@ -459,13 +459,16 @@ Before the merge:
 2. Find who Weave will link by itself. On loom: `Get-ADUser -LDAPFilter '(employeeID=*)' -Properties employeeID | Select-Object SamAccountName, Enabled, employeeID`. Look up the role of each person at `https://weave.patchworklabs.org/admin/users`. Get a yes for the links of those who are not admins. If one answer is no, do not merge.
 3. Each production admin has a passkey, or an email link that works and a second factor. When AD is on and Weave cannot use it, the password sign-in of every admin stops, linked or not. Check the same for each admin on staging that a test linked to AD: their staging password no longer works.
 4. Set a new `svc-weave-ldap` password, because staging has had the old one. Do steps 2 to 4 of "Start Weave on AD" above, without `Enable-ADAccount`. AD sign-in on staging stops when AD has the new password. Put the new `weave-ldap.age` in the pull request that turns AD on. If it is not there, production gets the old password. If it is on `main` before that pull request, staging gets the new one.
+5. `PSO-Staff` has a minimum password age of 0 in AD: merge the change to `org.json` and run Build. Without it, a person who got a temporary password must wait a day before AD accepts their own.
+6. Each person who will be linked has an authenticator app in Weave (`/profile/two_factor`). A passkey alone is enough only for an admin or a role that must have two factors: for others, an email link still signs in alone. Cloud Sync sends the AD password to Microsoft Entra, so a reset in Weave also changes the Microsoft 365 and Google password.
+7. Each person can sign in to Weave without their `patchworklabs.org` mailbox: with a passkey, or with an email link to another address. They cannot open that mailbox before they have a password.
 
 Then:
 
-5. Update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute.
-6. On alastor: `sudo rm -r /run/weave-staging-ad`. It holds the old password. A reboot removes it too.
-7. On alastor: `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`. This checks the settings only. It does not connect to a DC.
-8. Show the AD account of one person. This changes nothing. It is also the first real test of the network, the certificate and the service account.
+8. Update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute.
+9. On alastor: `sudo rm -r /run/weave-staging-ad`. It holds the old password. A reboot removes it too.
+10. On alastor: `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`. This checks the settings only. It does not connect to a DC.
+11. Show the AD account of one person. This changes nothing. It is also the first real test of the network, the certificate and the service account.
 
    ```sh
    docker exec -e P_ID=<id> weave-web bin/rails active_directory:link_user
@@ -478,10 +481,11 @@ Then:
    $u.DistinguishedName; -join ($u.ObjectGUID.ToByteArray() | ForEach-Object { $_.ToString('x2') })
    ```
 
-9. Link that person: the same command with `-e CONFIRM=1`.
-10. That person signs in with an email link or a passkey, opens `/password` in the next 15 minutes, and sets a password under "Forgot your password?". Then they sign out, and sign in with the new password.
-11. Link the other admins in the same way, one at a time.
-12. A disabled AD account can get its password in step 10, but cannot sign in with it. Read `PasswordLastSet`: it must have the time of step 10. If it is empty, the account must still change its password at the next logon. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
+12. Link that person: the same command with `-e CONFIRM=1`.
+13. That person signs in with an email link or a passkey, opens `/password` in the next 15 minutes, and sets a password under "Forgot your password?". Then they sign out, and sign in with the new password.
+14. Link the other admins in the same way, one at a time.
+15. A disabled AD account can get its password in step 13, but cannot sign in with it. Read `PasswordLastSet`: it must have the time of step 13. If it is empty, the account must still change its password at the next logon. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
+16. Check the sync. Wait 5 minutes, then that person signs in at `https://myaccount.microsoft.com` with the new password. A password that must change at the next logon does not sync.
 
 `mayonej` cannot use "Forgot your password?" while the account has `adminCount=1` (see "What Weave cannot reach"). It must use the form that asks for the current password.
 

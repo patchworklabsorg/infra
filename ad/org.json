@@ -134,7 +134,7 @@
         "minPasswordLength": 32, "maxPasswordAgeDays": 0, "passwordHistoryCount": 24, "complexityEnabled": true,
         "lockoutThreshold": 0, "lockoutDurationMinutes": 15, "lockoutObservationWindowMinutes": 15 },
       { "name": "PSO-Staff", "precedence": 30, "description": "Staff, board and organizers", "appliesTo": ["all-staff"],
-        "minPasswordLength": 14, "maxPasswordAgeDays": 0, "passwordHistoryCount": 24, "complexityEnabled": true,
+        "minPasswordLength": 14, "minPasswordAgeDays": 0, "maxPasswordAgeDays": 0, "passwordHistoryCount": 24, "complexityEnabled": true,
         "lockoutThreshold": 10, "lockoutDurationMinutes": 15, "lockoutObservationWindowMinutes": 15 }
     ]
   },

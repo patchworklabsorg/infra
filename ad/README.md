@@ -167,7 +167,7 @@ To go back: `Set-ADUser sidwaa -SamAccountName adam.sidwa` on loom, `mv /home/si
 
 ## Password policy
 
-`passwordPolicy` in `org.json` sets the password and lockout rules. Build makes AD match it. Times are in days or minutes. A time of `0` means never.
+`passwordPolicy` in `org.json` sets the password and lockout rules. Build makes AD match it. Times are in days or minutes. A time of `0` means never. For `minPasswordAgeDays`, `0` means no minimum age, and the Build log shows it as `MinPasswordAge=never`.
 
 | Policy | Applies to | Min length | Expires | History | Lockout |
 |---|---|---|---|---|---|
@@ -177,6 +177,8 @@ To go back: `Set-ADUser sidwaa -SamAccountName adam.sidwa` on loom, `mv /home/si
 | `PSO-Staff` (precedence 30) | `all-staff` | 14 | never | 24 | 10 tries, 15 min |
 
 Complexity is on for all policies. A lower precedence wins when two PSOs apply to one account. `PSO-Service` has no lockout, because a lockout would stop the service. A new rule applies at the next password change. It does not expire a password that exists.
+
+`PSO-Staff` has a minimum password age of 0 (`minPasswordAgeDays`), so a person can replace a temporary password immediately. Build does not manage the minimum age of the other policies. A new policy gets the AD default of 1 day. A person with no minimum age can change the password 25 times in a row to use an old one again, so the history of 24 is a weaker rule for staff.
 
 A PSO applies to global groups, not to OUs. Each role group in `appliesTo` must be in `roleGroups`. The script removes a PSO subject that is not in `org.json`. It reports a PSO in AD that is not in `org.json`, and does not delete it.
 

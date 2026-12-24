@@ -17,7 +17,7 @@ This design covers the `patchwork.internal` forest:
 |---|---|---|
 | 1 | Tier placement | Approved. bobbin, shuttle and the Proxmox hosts of the Tier 0 VMs are Tier 0. |
 | 2 | pattern | pattern is the offline root CA. Keep it off and out of the domain. |
-| 3 | Jump host | Approved. NLA off, firewall limited to Jasper's VPN address, Proxmox console as the fallback. Name: `spool` (computer object `SPOOL`). |
+| 3 | Jump host | Approved. NLA off, firewall limited to the Patchwork VPN and, since 2026-12-23, the home Jasper network (10.30.3.0/24), Proxmox console as the fallback. Name: `spool` (computer object `SPOOL`). |
 | 4 | `T0-Silo` | Approved. 240-minute non-renewable TGT. Audit mode first. |
 | 5 | PAM optional feature | **Not approved yet.** Read [What JIT looks like in practice](#what-jit-looks-like-in-practice) for the lockout analysis. |
 | 6 | JIT limits | Approved: 1 h default and 4 h max for Domain Admins, 1 h for Enterprise Admins, justification required. `adm_mayonej` loses standing Domain Admins, Enterprise Admins, DnsAdmins and DHCP Administrators only after JIT works and is tested. |
@@ -246,7 +246,7 @@ The difficulty is RDP from macOS. With NLA on, the Mac client authenticates firs
 
 | Path | How | Risk |
 |---|---|---|
-| A. NLA off on the jump host only | The Mac opens the RDP session without pre-authentication. The logon happens on the jump host's own logon screen. The jump host armors the request. | The logon screen is open to anyone who reaches TCP 3389. The firewall limits that to Jasper's VPN address. Patch the jump host first. |
+| A. NLA off on the jump host only | The Mac opens the RDP session without pre-authentication. The logon happens on the jump host's own logon screen. The jump host armors the request. | The logon screen is open to anyone who reaches TCP 3389. The firewall limits that to the Patchwork VPN and the home Jasper network. Patch the jump host first. |
 | B. Proxmox console | Open the `spool` console in the Proxmox web UI (noVNC or SPICE) and log on there. | Depends on the Proxmox login. Slower to use. Good as a fallback. |
 
 Decision: path A is the daily path, path B is the fallback. From the jump host, manage the DCs, bobbin and shuttle with PowerShell remoting or RSAT (Kerberos network logon, no TGT request on the target). For RDP to a Tier 0 server, use `mstsc /remoteGuard`. Protected Users blocks the credential delegation that plain CredSSP needs.
@@ -561,7 +561,7 @@ A sketch of the `org.json` block for the later PR:
 | Risk | Effect | Mitigation |
 |---|---|---|
 | Lockout of `adm_mayonej` after enforce | No named admin access | `Administrator` is exempt from silos. Any Domain Admin path (`svc-ansible`) can enable it. Rollback is `-Enforce $false`. Test in audit mode first. |
-| NLA off on the jump host | Pre-authentication logon screen reachable | Firewall limits 3389 to Jasper's VPN address. Patch first. Proxmox console as fallback. |
+| NLA off on the jump host | Pre-authentication logon screen reachable | Firewall limits 3389 to the Patchwork VPN and the home Jasper network. Patch first. Proxmox console as fallback. |
 | Proxmox AD login (`svc-pve-ldap`, LDAP bind) for `adm_mayonej` | Can fail under Protected Users or the silo | Watch events 101 and 305 in phase 2. Keep `root@pam`. |
 | PAM feature is irreversible | Cannot go back to a forest without it | It changes nothing until a TTL membership exists. Lockout risk comes only from removing standing Domain Admin (see [What JIT looks like in practice](#what-jit-looks-like-in-practice)). |
 | `converge.ps1` undoes JIT | Standing DA comes back, or a grant disappears early | Merge the `org.json` and `converge.ps1` change before phase 4. |

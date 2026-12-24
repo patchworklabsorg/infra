@@ -34,7 +34,7 @@ Cores and disk sizes in `variables.tf` are starting values. Check them before th
 
 | Host | VMID | Address | Memory | Cores | Disk |
 |---|---|---|---|---|---|
-| `spool` | 359 | 10.90.3.59 | 8 GB | 2 | 60 GB |
+| `spool` | 359 | 10.90.3.59 | 4 GB | 2 | 60 GB |
 
 - OVMF (UEFI) with pre-enrolled Secure Boot keys, a TPM 2.0 state disk, machine `q35`, OS type `win11` (Windows 11 and Server 2022/2025).
 - The disk is `sata0` and the NIC is `e1000e`. The Windows installer has drivers for both, so you do not need the virtio-win ISO.
@@ -89,7 +89,7 @@ flowchart LR
 - It sets the computer name `SPOOL` and the time zone "Eastern Standard Time".
 - It sets the static address 10.90.3.59/24, the gateway and the DNS servers on the NIC `Ethernet`. If that NIC name is wrong, `spool-setup.ps1` sets the address on the first connected NIC.
 - It turns on RDP with NLA off and TLS on (`ad/TIERING.md`, decision 3).
-- It keeps the built-in "Remote Desktop" firewall rules off. It adds one rule, `Spool-RDP-VPN`: TCP 3389 only from 10.100.79.0/24, the Patchwork VPN clients.
+- It keeps the built-in "Remote Desktop" firewall rules off. It adds one rule, `Spool-RDP-VPN`: TCP 3389 only from the Patchwork VPN clients (10.100.79.0/24, and 10.92.3.20 after the NAT on thimble) and the home Jasper network (10.30.3.0/24).
 - It stops the Print Spooler service and disables it.
 - It installs the RSAT AD DS tools (with the AD PowerShell module) and GPMC: `Install-WindowsFeature RSAT-AD-Tools, GPMC -IncludeAllSubFeature`.
 - It logs on once as the local Administrator to run `spool-setup.ps1`. The script turns off the automatic logon, deletes the cached answer files, and restarts the VM.
@@ -97,7 +97,7 @@ flowchart LR
 
 The log is `C:\Windows\Temp\spool-setup.log`. The file `C:\Windows\Temp\spool-setup.done` shows that the script finished.
 
-`ad/TIERING.md` limits RDP to Jasper's VPN address. The default allows the VPN client subnet. To allow one address only, build the ISO with `RDP_ALLOWED=10.100.79.<n>/32`, or change the rule later.
+`ad/TIERING.md` limits RDP to the Patchwork VPN and the home Jasper network. To allow other addresses, build the ISO with a comma-separated `RDP_ALLOWED`, or change the rule later.
 
 #### The local Administrator password
 
@@ -150,8 +150,8 @@ Keep the ISO on the node only during the install. Delete `spool/out/` after the 
 #### Check the install
 
 - The VM runs: `qm status 359` on pve01, or the Proxmox UI.
-- Port 3389 answers from the VPN: `nc -vz 10.90.3.59 3389` on remus, with the VPN on.
-- From an address outside 10.100.79.0/24, port 3389 must not answer.
+- Port 3389 answers from the VPN and from the home Jasper network: `nc -vz 10.90.3.59 3389` on remus.
+- From any other network, port 3389 must not answer.
 - The Proxmox console shows the logon screen of `SPOOL`.
 
 #### Join the domain

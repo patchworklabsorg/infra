@@ -130,6 +130,10 @@
                   inherit pkgs;
                   hosts = self.nixosConfigurations;
                 };
+                boot-resilience = import ./tests/boot-resilience.nix {
+                  inherit pkgs;
+                  hosts = self.nixosConfigurations;
+                };
                 # Format check for every Terraform root. OpenTofu replaces
                 # Terraform because Terraform is unfree. The format is the same.
                 terraform-fmt =

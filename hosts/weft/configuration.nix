@@ -71,6 +71,13 @@ in
   ];
 
   networking.hostName = "weft";
+
+  # Keep glibc's 5-second default here. Krater's containers are on a Docker
+  # network: they copy these options, but their only server is Docker's own
+  # resolver, which waits about 4 seconds for a dead DC before it asks the next
+  # one. With a shorter timeout every lookup fails while one DC is hung
+  # (measured on 2026-12-24, patchworklabsorg/infra#141).
+  networking.resolvconf.extraOptions = lib.mkForce [ ];
   patchwork.lanAddress = "10.90.3.61";
   patchwork.banner.role = "krater host";
 

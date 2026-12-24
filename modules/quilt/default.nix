@@ -101,7 +101,12 @@ let
 
       common = unit: {
         after = [ "docker.service" ];
-        requires = [ "docker.service" ];
+        # Not `requires`: when Docker fails its first start at boot, `requires`
+        # cancels this unit and nothing starts it again. With `wants` it starts,
+        # fails and retries (Restart below). See patchworklabsorg/infra#140.
+        wants = [ "docker.service" ];
+        # An explicit stop or restart of Docker still stops or restarts this unit.
+        partOf = [ "docker.service" ];
         wantedBy = [ "multi-user.target" ];
         # The worker restarts until the schema exists. Never stop retrying.
         startLimitIntervalSec = 0;
@@ -110,7 +115,9 @@ let
           # A large new image layer takes longer than systemd's 90-second default.
           TimeoutStartSec = "10min";
           ExecStop = "${dockerBin} stop ${name}-${unit}";
-          Restart = "on-failure";
+          # Not on-failure: when Docker restarts, a container that exits cleanly
+          # must come back too. `systemctl stop` still stops the unit.
+          Restart = "always";
           RestartSec = "10s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -158,7 +165,10 @@ let
         ];
         # `systemctl restart <name>-web` restarts the worker too, after the
         # web server, so both run the same image.
-        partOf = [ "${name}-web.service" ];
+        partOf = [
+          "docker.service"
+          "${name}-web.service"
+        ];
         serviceConfig = {
           ExecStartPre = [
             pull

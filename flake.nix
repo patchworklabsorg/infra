@@ -65,6 +65,24 @@
             { system.configurationRevision = self.rev or self.dirtyRev or null; }
           ];
         };
+
+      # deploy-rs's helpers with the deploy-rs program of nixpkgs, which comes
+      # from cache.nixos.org. The program of the flake is compiled from source
+      # in every CI run.
+      deployLib =
+        system:
+        (import nixpkgs {
+          inherit system;
+          overlays = [
+            deploy-rs.overlays.default
+            (_final: prev: {
+              deploy-rs = {
+                inherit (nixpkgs.legacyPackages.${system}) deploy-rs;
+                inherit (prev.deploy-rs) lib;
+              };
+            })
+          ];
+        }).deploy-rs.lib;
     in
     {
       nixosModules = {
@@ -108,13 +126,13 @@
         profiles.system = {
           sshUser = "jsp";
           user = "root";
-          path = deploy-rs.lib.x86_64-linux.activate.nixos self.nixosConfigurations.${name};
+          path = (deployLib "x86_64-linux").activate.nixos self.nixosConfigurations.${name};
         };
       });
 
       checks =
         nixpkgs.lib.recursiveUpdate
-          (builtins.mapAttrs (_: deployLib: deployLib.deployChecks self.deploy) deploy-rs.lib)
+          (builtins.mapAttrs (system: _: (deployLib system).deployChecks self.deploy) deploy-rs.lib)
           (
             nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
               system:

@@ -263,5 +263,12 @@ locals {
     }
   }
 
+  # Repos where only the paths in .github/CODEOWNERS need a review, from their owner. All else merges as before.
+  # bypass_user = the owner's numeric GitHub ID: nobody can approve their own pull request. Org owners can't bypass it.
+  owner_reviews = {
+    # What runs on partner machines (krater docs/compute/partner.md).
+    "krater" = { bypass_user = 65788728 }
+  }
+
   all_teams = merge(github_team.root, github_team.child)
 }

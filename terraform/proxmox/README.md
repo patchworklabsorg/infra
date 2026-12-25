@@ -6,7 +6,7 @@ This root manages the Patchwork NixOS VMs on the Proxmox node `pve01`. It uses t
 
 | Host | VMID | Address | Memory |
 |---|---|---|---|
-| `warp` | 356 | 10.90.3.56 | 6 GB |
+| `warp` | 356 | 10.90.3.56 | 2 GB |
 | `skein` | 355 | 10.90.3.55 | 4 GB |
 | `seam` | 357 | 10.90.3.57 | 2 GB |
 | `hem` | 358 | 10.90.3.58 | 2 GB |

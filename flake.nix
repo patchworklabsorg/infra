@@ -132,8 +132,7 @@
       });
 
       checks =
-        nixpkgs.lib.recursiveUpdate
-          (builtins.mapAttrs (_: lib: lib.deployChecks self.deploy) deployLib)
+        nixpkgs.lib.recursiveUpdate (builtins.mapAttrs (_: lib: lib.deployChecks self.deploy) deployLib)
           (
             nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
               system:

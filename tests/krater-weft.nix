@@ -36,6 +36,22 @@ let
       ];
     }).config.systemd.services;
   hasPartnerSites = builtins.pathExists ../secrets/krater-staging-partner-sites.age;
+  # The same in production, whose sites file is its own.
+  prodPartnerSites = "/run/krater-prod/partner-sites.json";
+  prodPartner =
+    (weft.extendModules {
+      modules = [
+        {
+          patchwork.services.krater-production = {
+            enable = lib.mkForce true;
+            weave.clientId = lib.mkForce "test-prod-client-id";
+            compute.partnerSitesFile = lib.mkForce prodPartnerSites;
+            compute.definitionFiles = lib.mkForce true;
+          };
+        }
+      ];
+    }).config.systemd.services;
+  hasProdPartnerSites = switchFile && builtins.pathExists ../secrets/krater-partner-sites.age;
   schemaFor = (import ../hosts/central-db-schema.nix).schemaFor;
   schemaOff = schemaFor false;
   schemaOn = schemaFor true;
@@ -198,7 +214,7 @@ let
       &&
         on.patchwork.services.krater.projectSecretsKeyFile
         == "/run/agenix/krater-staging-project-secrets-key";
-    # Partner compute and definition files wait for the secret, and are staging's only.
+    # Partner compute and definition files wait for the secret, in each deployment for its own.
     "staging partner compute follows its secret" =
       on.patchwork.services.krater.compute.partnerSitesFile
       == (if hasPartnerSites then partnerSites else null)
@@ -218,10 +234,22 @@ let
         !hasPartnerSites
         || lib.hasInfix "install -d -m 0700 -o root -g root /run/krater" scripts.krater-run-dir.text
       );
-    "no partner compute in production" =
-      prod.patchwork.services.krater-production.compute.partnerSitesFile == null
-      && !prod.patchwork.services.krater-production.compute.definitionFiles
-      && !(prod.patchwork.services.krater-production.extraEnv ? KRATER_COMPUTE_IMAGE_RESERVE_PERCENT);
+    "production partner compute follows its own secret" =
+      on.patchwork.services.krater-production.compute.partnerSitesFile
+      == (if hasProdPartnerSites then prodPartnerSites else null)
+      && on.patchwork.services.krater-production.compute.definitionFiles == hasProdPartnerSites
+      && (on.age.secrets ? krater-partner-sites) == hasProdPartnerSites
+      && (on.system.activationScripts ? krater-prod-run-dir) == hasProdPartnerSites
+      &&
+        lib.elem "krater-prod-run-dir" on.system.activationScripts.agenixInstall.deps == hasProdPartnerSites
+      && (
+        !hasProdPartnerSites
+        || lib.hasInfix "install -d -m 0700 -o root -g root /run/krater-prod" on.system.activationScripts.krater-prod-run-dir.text
+      );
+    # Never staging's file, whatever is on.
+    "each deployment has its own partner sites" =
+      !hasProdPartnerSites
+      || on.age.secrets.krater-partner-sites.file != on.age.secrets.krater-staging-partner-sites.file;
     "storage volume limit" =
       on.patchwork.services.krater.storage.maxVolumes == 150
       && prod.patchwork.services.krater-production.storage.maxVolumes == 250;
@@ -415,9 +443,22 @@ pkgs.runCommand "krater-weft" { } ''
     grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
     grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
   done
-  for f in ${pvc.krater-prod-web.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
-    absent partner "$f"
-    absent DEFINITION_FILES "$f"
+  ${lib.optionalString (!hasProdPartnerSites) ''
+    for f in ${pvc.krater-prod-web.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
+      absent partner "$f"
+      absent DEFINITION_FILES "$f"
+    done
+  ''}
+  # Production with it: its own file, and none of staging's settings.
+  tr -d "'" < ${prodPartner.krater-prod-web.serviceConfig.ExecStart} > prod-partner-web
+  tr -d "'" < ${prodPartner.krater-prod-worker.serviceConfig.ExecStart} > prod-partner-worker
+  for f in prod-partner-web prod-partner-worker; do
+    grep -F -- "--mount type=bind,source=${prodPartnerSites},target=/run/secrets/partner-sites.json,readonly" "$f"
+    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,partner ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
+    absent /run/krater/ "$f"
+    absent IMAGE_RESERVE_PERCENT "$f"
   done
   # Production's script does the same with its own names, ports, state and database host.
   pconverge=${pvc.krater-prod-web.serviceConfig.ExecStart}

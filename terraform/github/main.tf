@@ -204,7 +204,7 @@ resource "github_repository_ruleset" "owners" {
   bypass_actors {
     actor_type  = "User"
     actor_id    = each.value.bypass_user
-    bypass_mode = "always"
+    bypass_mode = "exempt" # as in the "main" rulesets
   }
 
   conditions {

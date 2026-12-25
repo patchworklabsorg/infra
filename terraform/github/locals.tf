@@ -8,7 +8,8 @@ locals {
       wiki          = false
       projects      = true
       delete_branch = true
-      checks        = ["test", "runner"]
+      # sandbox and agent-update run on pull requests only. In the queue they are skipped, which counts as passed.
+      checks = ["test", "runner", "sandbox", "agent-update"]
       # CI builds an image for the tip of each push, and every commit needs one.
       queue_group = 1
     }

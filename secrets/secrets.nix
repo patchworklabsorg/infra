@@ -155,6 +155,13 @@ in
     weft
   ];
 
+  # Production's, with sites and tokens of its own. The file does not exist yet:
+  # ../hosts/weft/krater.nix says how to make it, and what must come first.
+  "krater-partner-sites.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Production's Vast key and project-secrets keys, as for staging. Backups
   # are in 1Password (Patchwork Labs).
   "krater-vast-key.age".publicKeys = [

@@ -58,6 +58,14 @@
 # deploy, run `sudo rm /run/krater/partner-sites.json` on weft: agenix leaves a
 # `symlink = false` file behind. To end one site, give its entry "ended": true.
 #
+# Production has the same switch: secrets/krater-partner-sites.age, with
+# entries and tokens of its own, and never staging's. An agent works for one
+# Krater, so a machine moves to production with a new krater_url and token.
+# Krater's `production` branch must have partner compute before that file is
+# merged: an older release has no `krater.partner`, and its settings check
+# then stops each new deploy (the running one goes on). To turn it off, delete
+# the file once no partner job runs, and then /run/krater-prod/partner-sites.json.
+#
 # Project secrets (a member's HF_TOKEN for their jobs) need
 # secrets/krater-staging-project-secrets-key.age: one Fernet key per line,
 # newest first. Make one with
@@ -110,6 +118,9 @@ let
   production = import ./krater-production.nix;
   prodEnvFile = ../../secrets/krater-env.age;
   prodEnable = production.enable;
+  # Production's partner sites file (see the comment at the top).
+  prodPartnerSitesFile = ../../secrets/krater-partner-sites.age;
+  hasProdPartnerSites = prodEnable && builtins.pathExists prodPartnerSitesFile;
 
   # The proxies that each append one address to X-Forwarded-For: Cloudflare
   # (the client), Traefik on alastor (Cloudflare's edge) and nginx on weft
@@ -166,6 +177,16 @@ in
         mode = "400";
       };
     })
+    (lib.mkIf hasProdPartnerSites {
+      # As staging's, below.
+      krater-partner-sites = {
+        file = prodPartnerSitesFile;
+        path = "/run/krater-prod/partner-sites.json";
+        symlink = false;
+        owner = "999";
+        mode = "400";
+      };
+    })
     (lib.mkIf hasPartnerSites {
       # Mounted in Krater's containers, so it belongs to the image's user (uid
       # 999), and is a real file at a fixed path, not the usual /run/agenix
@@ -183,13 +204,23 @@ in
 
   # agenix would make /run/krater 0755 after a reboot, and it stays so until a
   # Krater unit starts. Make it root's own before agenix writes the sites file.
-  system.activationScripts = lib.mkIf hasPartnerSites {
-    krater-run-dir = {
-      text = "install -d -m 0700 -o root -g root /run/krater";
-      deps = [ "specialfs" ];
-    };
-    agenixInstall.deps = [ "krater-run-dir" ];
-  };
+  # The same for production's.
+  system.activationScripts = lib.mkMerge [
+    (lib.mkIf hasPartnerSites {
+      krater-run-dir = {
+        text = "install -d -m 0700 -o root -g root /run/krater";
+        deps = [ "specialfs" ];
+      };
+      agenixInstall.deps = [ "krater-run-dir" ];
+    })
+    (lib.mkIf hasProdPartnerSites {
+      krater-prod-run-dir = {
+        text = "install -d -m 0700 -o root -g root /run/krater-prod";
+        deps = [ "specialfs" ];
+      };
+      agenixInstall.deps = [ "krater-prod-run-dir" ];
+    })
+  ];
 
   # The units read their env file only when they start, and the file's path
   # never changes, so a new secret alone restarts nothing. Restart them when
@@ -212,7 +243,12 @@ in
       in
       {
         krater-prod-storage.restartTriggers = [ hash ];
-        krater-prod-web.restartTriggers = [ hash ];
+        # A new partner sites file replaces the portal and the worker, as on
+        # staging. Storage stays up.
+        krater-prod-web.restartTriggers = [
+          hash
+        ]
+        ++ lib.optional hasProdPartnerSites (builtins.hashFile "sha256" prodPartnerSitesFile);
         krater-prod-worker.restartTriggers = [ hash ];
       }
     ))
@@ -414,6 +450,14 @@ in
     compute.enable = true;
     compute.labelPrefix = "krater-prod-";
     compute.vastKeyFile = config.age.secrets.krater-vast-key.path;
+    # Partner compute and teams' definition files, once the secret exists.
+    # Images, models and definition files' SIFs share the 250 volumes above
+    # with checkpoints and outputs. Krater's own defaults hold here: it stores
+    # no more of them once the store is at 60% (150 GB), and models get at most
+    # 40% (100 GB).
+    compute.partnerSitesFile =
+      if hasProdPartnerSites then config.age.secrets.krater-partner-sites.path else null;
+    compute.definitionFiles = hasProdPartnerSites;
     # Fernet keys for project secrets, one per line, newest first. A backup is
     # in 1Password (Patchwork Labs, "Krater production Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-project-secrets-key.path;

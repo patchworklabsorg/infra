@@ -117,11 +117,12 @@
 # --accept-dns=false: these boxes ARE the DNS / rely on AD DNS.
 # --accept-routes=false: no grant has a Patchwork tag as src, so a route
 # through the tailnet would only black-hole traffic that the LAN carries.
+# --timeout: without it `up` waits for the Running state with no limit.
 # failed_when: false, so the next task can show the error without the key.
 - name: Authenticate to tailnet
   ansible.windows.win_command: >-
     "C:\Program Files\Tailscale\tailscale.exe" up
-    --auth-key={{ tailscale_auth_key }} --accept-dns=false --accept-routes=false --unattended
+    --auth-key={{ tailscale_auth_key }} --accept-dns=false --accept-routes=false --unattended --timeout=60s
     {% if tailscale_advertise_tags | length > 0 %}--advertise-tags={{ tailscale_advertise_tags | join(',') }}{% endif %}
   register: tailscale_up
   failed_when: false

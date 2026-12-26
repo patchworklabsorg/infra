@@ -132,7 +132,20 @@
       });
 
       checks =
-        nixpkgs.lib.recursiveUpdate (builtins.mapAttrs (_: lib: lib.deployChecks self.deploy) deployLib)
+        nixpkgs.lib.recursiveUpdate
+          # deploy-rs's own checks, deploy-schema-<host> and deploy-activate-<host>.
+          # Both build the whole system of each host they are for, so there is one
+          # of each for each host: CI builds them on several machines.
+          (builtins.mapAttrs (
+            _: lib:
+            nixpkgs.lib.concatMapAttrs (
+              host: node:
+              nixpkgs.lib.mapAttrs' (check: value: {
+                name = "${check}-${host}";
+                inherit value;
+              }) (lib.deployChecks (self.deploy // { nodes.${host} = node; }))
+            ) self.deploy.nodes
+          ) deployLib)
           (
             nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
               system:

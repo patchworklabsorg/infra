@@ -9,7 +9,8 @@ mkdir "$T/bin" "$T/state"
 export T old new
 export PATH="$T/bin:$PATH"
 
-# WORKER: ok | stopped | crash (each run lives for two polls) | old (never restarts)
+# WORKER: ok | stopped | failed | crash (each run lives for two polls) | old (never restarts)
+#   | deactivating (at the first look, then ok) | dead (deactivating, and never comes back)
 cat > "$T/bin/systemctl" <<'F'
 case "$*" in
   "start "*-build) echo "build $(cat "$T/state/source-rev")" >> "$T/log"; exit "${BUILD:-0}" ;;
@@ -18,16 +19,21 @@ case "$*" in
     echo "web $(cat "$T/state/source-rev")" >> "$T/log"
     touch "$T/restarted"
     [ "$(cat "$T/state/source-rev")" != "${BADWEB:-}" ] ;;
-  "show --property ActiveState "*) if [ "$WORKER" = stopped ]; then echo inactive; else echo active; fi ;;
+  "show --property ActiveState "*) case "$WORKER" in
+      stopped) echo inactive ;;
+      failed) echo failed ;;
+      deactivating | dead) echo deactivating ;;
+      *) echo active ;;
+    esac ;;
   "show --property ActiveEnterTimestamp "*) echo "2026-01-01 00:00:00 UTC" ;;
   "show --property InvocationID "*-web) echo web ;;
   "show --property InvocationID "*-worker)
-    if [ ! -e "$T/restarted" ] || [ "$WORKER" = old ] || [ "$WORKER" = stopped ]; then echo first
+    if [ ! -e "$T/restarted" ] || [[ $WORKER =~ ^(old|stopped|failed|dead)$ ]]; then echo first
     elif [ "$WORKER" = crash ]; then echo "run$(($(wc -l < "$T/polls") / 3))"
     else echo second; fi ;;
   "is-active "*-web) echo active ;;
   "is-active "*-worker)
-    [ "$WORKER" != stopped ] || exit 3
+    if [[ $WORKER =~ ^(stopped|failed|dead)$ ]]; then echo inactive; exit 3; fi
     echo poll >> "$T/polls"
     [ "$WORKER" != crash ] || [ $(($(wc -l < "$T/polls") % 3)) != 0 ] || exit 3
     echo active ;;
@@ -52,7 +58,7 @@ done
 
 sed -E -e 's#/run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl|/nix/store/[^ ]*/bin/systemctl#systemctl#g' \
   -e "s#/var/lib/krater/#$T/state/#g" -e 's/--wait 600/--wait 1/' "$1" > "$T/deploy"
-sed -e "s#/var/lib/krater-prod/#$T/state/#g" "$2" > "$T/follow"
+sed -E -e 's#/nix/store/[^ ]*/bin/systemctl#systemctl#g' -e "s#/var/lib/krater-prod/#$T/state/#g" "$2" > "$T/follow"
 if grep -E '/run/(wrappers|current-system)|/var/lib/' "$T/deploy" "$T/follow"; then exit 1; fi
 
 # run <name> <deploy|follow> <wanted exit code> <wanted source-rev> <wanted steps>. Settings are in the environment.
@@ -76,12 +82,19 @@ WORKER=ok BADWEB=$new run "a portal that does not start goes back" deploy 1 "$ol
 WORKER=crash run "a worker that crashes goes back" deploy 1 "$old" "build new,web new,web old"
 WORKER=old run "a worker that stays on the old release goes back" deploy 1 "$old" "build new,web new,web old"
 WORKER=stopped run "a worker that an admin stopped does not count" deploy 0 "$new" "build new,web new"
+WORKER=failed run "nor does one whose stop failed" deploy 0 "$new" "build new,web new"
+WORKER=deactivating run "a worker between two runs counts" deploy 0 "$new" "build new,web new"
+WORKER=dead run "and goes back when it does not return" deploy 1 "$old" "build new,web new,web old"
 
 WORKER=ok run "follow dumps before it changes source-rev" follow 0 "$new" "backup old,build new,web new"
 WORKER=ok BACKUP=1 run "a failed dump changes nothing" follow 1 "$old" "backup old"
 grep -qx "$new 1" "$T/state/follow-failed-rev"
 WORKER=ok BADWEB=$new run "follow goes back too" follow 1 "$old" "backup old,build new,web new,web old"
+WORKER=stopped run "follow leaves a stopped worker out" follow 0 "$new" "backup old,build new,web new"
+WORKER=dead run "follow goes back when the worker does not return" follow 1 "$old" "backup old,build new,web new,web old"
 touch "$T/state/skip-backup"
+WORKER=ok BUILD=1 run "a failed build keeps skip-backup" follow 1 "$old" "build new"
+test -e "$T/state/skip-backup"
 WORKER=ok run "skip-backup skips one dump" follow 0 "$new" "build new,web new"
 test ! -e "$T/state/skip-backup"
 

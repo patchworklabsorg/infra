@@ -52,6 +52,17 @@ let
     sys.exit(3 if current - known else 0)
   '';
 
+  # Sets $workerStopped to 1 when an admin stopped the worker, and to nothing otherwise. A deploy leaves such a
+  # worker stopped, so it must not wait for it. `failed` counts too: a worker that crashes is never left in it
+  # (Restart=always, no start limit), only a stop that ends with an error is, and a deploy does not start it
+  # (try-restart). A worker that is `deactivating` is between two runs.
+  readWorkerStopped = ''
+    case "$(${systemctl} show --property ActiveState --value ${prefix}-worker)" in
+      inactive | failed) workerStopped=1 ;;
+      *) workerStopped="" ;;
+    esac
+  '';
+
   # The only command a CI deploy key may run (`restrict,command=` on each key). CI sends one full
   # commit SHA as the ssh command, or `ping` to check that it can log in. No shell, no forwarding.
   systemctl = "${config.systemd.package}/bin/systemctl";
@@ -96,12 +107,13 @@ let
       echo "${prefix}-deploy: the build of $sha failed; source-rev is back at '$old'" >&2
       exit 1
     fi
-    # A worker that an admin stopped stays stopped, so only the portal counts then.
+    ${readWorkerStopped}
     units=${prefix}-web
-    case "$(${systemctl} show --property ActiveState --value ${prefix}-worker)" in
-      active | activating | reloading) units="$units ${prefix}-worker" ;;
-      *) echo "${prefix}-deploy: ${prefix}-worker is stopped and stays stopped" ;;
-    esac
+    if [ -n "$workerStopped" ]; then
+      echo "${prefix}-deploy: ${prefix}-worker is stopped and stays stopped"
+    else
+      units="$units ${prefix}-worker"
+    fi
     invocation() { ${systemctl} show --property InvocationID --value "$1"; }
     oldWorker=$(invocation ${prefix}-worker)
     # Prints the runs of the units, when each one is active. `systemctl is-active a b` succeeds when only one
@@ -116,7 +128,8 @@ let
       done
     }
     /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web || notStarted
-    # The same runs for 10 seconds: a unit that crashes is active for a moment on each try.
+    # The same runs for 10 seconds: a unit that crashes is active for a moment on each try. A worker that
+    # crashes later than that passes.
     last=""
     same=0
     for _ in $(seq 1 ${if cfg.blueGreen.enable then "120" else "30"}); do
@@ -834,8 +847,9 @@ in
         default = false;
         description = ''
           Dump the database schema (`schema`) to `dir` with ${prefix}-backup before each follow
-          deploy changes source-rev (the portal migrates when it starts). A failed dump fails the deploy; touch
-          ${stateDir}/skip-backup to deploy once without one. Run a dump by hand with
+          deploy changes source-rev. The portal migrates after the pull or build of the new image, so the
+          dump is older than the migration by that time, and does not have what was written in it. A failed
+          dump fails the deploy; touch ${stateDir}/skip-backup to deploy once without one. Run a dump by hand with
           `systemctl start ${prefix}-backup`. Restore on the database host with
           `pg_restore --clean --if-exists --schema=<schema> -d <database> <file>`. pg_dump is
           PostgreSQL 18, the version of modules/central-db: it refuses a newer server.
@@ -1432,9 +1446,10 @@ in
             ${lib.optionalString cfg.backup.beforeDeploy ''
               # The dump comes before source-rev changes: ${prefix}-web can start by itself at any time (its
               # retry, a reboot), and then migrates the database to the release in source-rev. A failed dump
-              # counts as a failed deploy (3 tries). ${skipBackupFile} skips the dump for one deploy.
+              # counts as a failed deploy (3 tries). ${skipBackupFile} skips the dump until a build succeeds.
+              skipped=""
               if [ -e ${skipBackupFile} ]; then
-                rm -f ${skipBackupFile}
+                skipped=1
                 echo "WARNING: $remote deploys with NO database dump (${skipBackupFile} was set)" >&2
               elif ! systemctl start ${prefix}-backup; then
                 failed
@@ -1449,6 +1464,13 @@ in
               echo "$remote did not build; the running version stays" >&2
               exit 1
             fi
+            ${lib.optionalString cfg.backup.beforeDeploy ''
+              if [ -n "$skipped" ]; then rm -f ${skipBackupFile}; fi
+            ''}
+            ${readWorkerStopped}
+            if [ -n "$workerStopped" ]; then
+              echo "${prefix}-worker is stopped and stays stopped"
+            fi
             ${lib.optionalString cfg.blueGreen.enable ''
               oldWorker=$(systemctl show --property InvocationID --value ${prefix}-worker)
             ''}
@@ -1460,7 +1482,7 @@ in
               systemctl restart ${prefix}-web || true
               exit 1
             fi
-            # The worker restarts with web. /healthz/worker answers 200 only while the worker beats, so both
+            # The worker restarts with web, unless it is stopped. /healthz/worker answers 200 only while the worker beats, so both
             # answering 200 means the new version runs.
             ${lib.optionalString cfg.blueGreen.enable ''
               # Blue/green: the slot ${prefix}-web just made the one serving.
@@ -1479,12 +1501,12 @@ in
             for _ in $(seq 1 ${if cfg.blueGreen.enable then "180" else "60"}); do
               sleep 2
               if curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz \
-                && ${
+                && { [ -n "$workerStopped" ] || ${
                   if cfg.blueGreen.enable then
                     "new_worker_beats"
                   else
                     "curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz/worker"
-                }; then
+                }; }; then
                 echo "$remote is live"
                 exit 0
               fi

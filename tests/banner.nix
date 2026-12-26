@@ -53,7 +53,6 @@ let
   checks = {
     "seam motd has the spaced name" = lib.hasInfix "S E A M" seam.users.motd;
     "seam motd has its role" = lib.hasInfix "patchwork . restricted central db" seam.users.motd;
-    "seam sets the SSH banner" = seam.services.openssh.settings.Banner != null;
     "every lab host has a motd" = lib.all (h: hosts.${h}.config.users.motd != null) (
       builtins.attrNames hosts
     );

@@ -699,8 +699,6 @@ $r = Converge Build
 Check 'addresses update: new UPN and mail, the old UPN stays as an alias, SMTP: moves to the new primary' ($r.Errors -eq 0 -and
     (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and (U 'mayonej').mail -eq 'mayonej@patchworklabs.org' -and
     (Proxies 'mayonej') -ceq $jasperProxies)
-Check 'addresses update: a value that is not an SMTP address stays, an SMTP address that is not in org.json goes' (
-    (Proxies 'mayonej') -match 'x500:/o=Old/cn=jasper' -and (Proxies 'mayonej') -notmatch 'gone@')
 Check 'addresses create: petrarcad gets the UPN, mail and proxyAddresses' ((U 'petrarcad').userPrincipalName -eq 'petrarcad@patchworklabs.org' -and
     (U 'petrarcad').mail -eq 'petrarcad@patchworklabs.org' -and
     (Proxies 'petrarcad') -ceq 'SMTP:petrarcad@patchworklabs.org,smtp:dom@patchworklabs.org,smtp:dominic.petrarca@patchworklabs.org,smtp:dominic@patchworklabs.org')

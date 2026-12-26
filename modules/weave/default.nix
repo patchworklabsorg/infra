@@ -499,6 +499,20 @@ let
         };
       };
     };
+
+  # The same for production and staging.
+  dbRolesOptions = {
+    enable = lib.mkEnableOption ''
+      database roles for this instance: the app signs in as weave_app, not
+      the superuser, and weave_audit owns the console audit tables (see the
+      module header)
+    '';
+    lockSuperuser = lib.mkEnableOption ''
+      no password for the superuser `weave` (step 2 of the rollout in the
+      module header). Needs `enable`. Deploy it with
+      `--auto-rollback false --magic-rollback false`
+    '';
+  };
 in
 {
   options.patchwork.services.weave = {
@@ -530,18 +544,7 @@ in
       '';
     };
 
-    dbRoles = {
-      enable = lib.mkEnableOption ''
-        database roles for this instance: the app signs in as weave_app, not
-        the superuser, and weave_audit owns the console audit tables (see the
-        module header)
-      '';
-      lockSuperuser = lib.mkEnableOption ''
-        no password for the superuser `weave` (step 2 of the rollout in the
-        module header). Needs `enable`. Deploy it with
-        `--auto-rollback false --magic-rollback false`
-      '';
-    };
+    dbRoles = dbRolesOptions;
 
     registryCredentialsFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
@@ -667,18 +670,7 @@ in
         '';
       };
 
-      dbRoles = {
-        enable = lib.mkEnableOption ''
-          database roles for this instance: the app signs in as weave_app, not
-          the superuser, and weave_audit owns the console audit tables (see the
-          module header)
-        '';
-        lockSuperuser = lib.mkEnableOption ''
-          no password for the superuser `weave` (step 2 of the rollout in the
-          module header). Needs `enable`. Deploy it with
-          `--auto-rollback false --magic-rollback false`
-        '';
-      };
+      dbRoles = dbRolesOptions;
 
       volumes = lib.mkOption {
         type = lib.types.listOf lib.types.str;
@@ -717,26 +709,22 @@ in
         security.sudo.extraRules = lib.mkIf (cfg.deployAuthorizedKeys != [ ]) [
           {
             users = [ "weave-deploy" ];
-            commands = [
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-web";
-                options = [ "NOPASSWD" ];
-              }
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-worker";
-                options = [ "NOPASSWD" ];
-              }
-            ]
-            ++ lib.optionals cfg.staging.enable [
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-staging-web";
-                options = [ "NOPASSWD" ];
-              }
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-staging-worker";
-                options = [ "NOPASSWD" ];
-              }
-            ];
+            commands =
+              map
+                (unit: {
+                  command = "/run/current-system/sw/bin/systemctl restart ${unit}";
+                  options = [ "NOPASSWD" ];
+                })
+                (
+                  [
+                    "weave-web"
+                    "weave-worker"
+                  ]
+                  ++ lib.optionals cfg.staging.enable [
+                    "weave-staging-web"
+                    "weave-staging-worker"
+                  ]
+                );
           }
         ];
 

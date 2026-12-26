@@ -15,6 +15,40 @@
 #   nix flake update patchwork-infra
 # and deploy alastor.
 { config, ... }:
+let
+  # AD as the password store (weave repo, docs/ACTIVE_DIRECTORY.md), for
+  # production only. svc-weave-ldap can reset the password of each staff
+  # person, so staging must not hold its password. Staging gets AD again when
+  # it has its own account with rights on test accounts only. When AD does not
+  # answer, only password sign-in stops: email links and passkeys do not need
+  # it, and no unit waits for a DC.
+  ad = {
+    env = {
+      AD_ENABLED = "true";
+      # The account has no UPN, so use the DN.
+      AD_BIND_DN = "CN=svc-weave-ldap,OU=Service-Accounts,OU=Patchwork,DC=patchwork,DC=internal";
+      AD_BIND_PASSWORD_FILE = "/run/weave/ad/bind-password";
+      AD_CA_FILE = "/run/weave/ad-ca.pem";
+    };
+
+    # alastor's DNS can not resolve patchwork.internal. The DCs are on the
+    # tailnet (tag:patchwork-dc), and the tailnet policy lets alastor
+    # (tag:ingress) reach them on tcp:636 only. The names must match the
+    # DC certificates, so map them to the tailnet addresses. These change
+    # only if a DC joins the tailnet again: check with `tailscale ip -4 loom`.
+    extraHosts = {
+      "loom.patchwork.internal" = "100.75.125.1";
+      "spindle.patchwork.internal" = "100.108.7.59";
+    };
+
+    volumes = [
+      "/run/weave-ad:/run/weave/ad:ro"
+      # The forest CA chain (issuing CA + root). Public. Written by
+      # `ansible-playbook ad.yml -t ca-chain`; rerun after a CA renewal.
+      "${../../ansible/files/pki/patchwork.internal-ca-chain.pem}:/run/weave/ad-ca.pem:ro"
+    ];
+  };
+in
 {
   imports = [ ../../modules/weave ];
 
@@ -30,14 +64,14 @@
       file = ../../secrets/weave-staging-env.age;
       mode = "400";
     };
-    # The svc-weave-ldap password, for Weave staging's AD sign-in
+    # The svc-weave-ldap password, for Weave's AD sign-in
     # (../../ad/README.md, "Weave"). A real file in its own directory, not
-    # the usual /run/agenix symlink: the staging containers mount the
-    # directory, so a new password after `agenix -r` and a deploy is visible
-    # with no container restart (Weave reads the file at each bind).
+    # the usual /run/agenix symlink: the containers mount the directory, so
+    # a new password after `agenix -r` and a deploy is visible with no
+    # container restart (Weave reads the file at each bind).
     weave-ldap = {
       file = ../../secrets/weave-ldap.age;
-      path = "/run/weave-staging-ad/bind-password";
+      path = "/run/weave-ad/bind-password";
       symlink = false;
       mode = "400";
     };
@@ -53,7 +87,9 @@
       # new review work there (weave repo, docs/KYC.md, "Team notices"). The
       # Weave bot must be a member of the channel.
       SLACK_IDENTITY_CHANNEL = "C0CG7NDU0G6";
-    };
+    }
+    // ad.env;
+    inherit (ad) extraHosts volumes;
     # CI (weave repo, .github/workflows/deploy.yml) SSHes as weave-deploy and runs
     # `sudo systemctl restart weave-web`. Private key is the WEAVE_DEPLOY_SSH_KEY
     # repo secret.
@@ -88,33 +124,7 @@
         MAIL_DOMAIN = "sandbox.patchworklabs.org";
         # The identity team's channel in the sandbox Slack workspace.
         SLACK_IDENTITY_CHANNEL = "C0CG4N1BCBF";
-
-        # AD as the password store (weave repo, docs/ACTIVE_DIRECTORY.md).
-        # Staging only. Production stays off until the staging test plan
-        # in that doc passes.
-        AD_ENABLED = "true";
-        # The account has no UPN, so use the DN.
-        AD_BIND_DN = "CN=svc-weave-ldap,OU=Service-Accounts,OU=Patchwork,DC=patchwork,DC=internal";
-        AD_BIND_PASSWORD_FILE = "/run/weave/ad/bind-password";
-        AD_CA_FILE = "/run/weave/ad-ca.pem";
       };
-
-      # alastor's DNS can not resolve patchwork.internal. The DCs are on the
-      # tailnet (tag:patchwork-dc), and the tailnet policy lets alastor
-      # (tag:ingress) reach them on tcp:636 only. The names must match the
-      # DC certificates, so map them to the tailnet addresses. These change
-      # only if a DC joins the tailnet again: check with `tailscale ip -4 loom`.
-      extraHosts = {
-        "loom.patchwork.internal" = "100.75.125.1";
-        "spindle.patchwork.internal" = "100.108.7.59";
-      };
-
-      volumes = [
-        "/run/weave-staging-ad:/run/weave/ad:ro"
-        # The forest CA chain (issuing CA + root). Public. Written by
-        # `ansible-playbook ad.yml -t ca-chain`; rerun after a CA renewal.
-        "${../../ansible/files/pki/patchwork.internal-ca-chain.pem}:/run/weave/ad-ca.pem:ro"
-      ];
     };
   };
 }

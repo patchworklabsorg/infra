@@ -96,10 +96,9 @@
 # Docker network `weave-staging`, its own Postgres + Redis containers, state in
 # /var/lib/weave-staging, image ref in /var/lib/weave-staging/image-ref, Docker
 # volume weave_staging_storage, and its own env file (weave-staging-env.age,
-# same two keys, but RAILS_MASTER_KEY is the staging credentials key). With an
-# empty `extraEnv`, the production instance renders byte-identical units to the
-# pre-refactor module; keep it that way when editing `mkInstance` (an empty
-# `extraEnv` must add no characters). CI deploys staging the same way: write
+# same two keys, but RAILS_MASTER_KEY is the staging credentials key). Empty
+# `extraEnv`, `extraHosts` and `volumes` must add no characters to the units;
+# keep it that way when editing `mkInstance`. CI deploys staging the same way: write
 # /var/lib/weave-staging/image-ref, then `sudo systemctl restart weave-staging-web`.
 {
   config,
@@ -113,14 +112,13 @@ let
 
   # Renders `--env 'KEY=value' \` continuation lines for an instance's
   # extraEnv. Each line ends with the two-space indent the following docker
-  # argument expects. An empty attrset renders "", which is what keeps the
-  # production units identical.
+  # argument expects. An empty attrset renders "".
   envArgs =
     env:
     lib.concatStrings (lib.mapAttrsToList (k: v: "--env ${lib.escapeShellArg "${k}=${v}"} \\\n  ") env);
 
   # Same idea for extraHosts (`--add-host`) and volumes (`--volume`). Empty
-  # inputs render "", so production stays identical.
+  # inputs render "".
   runArgs =
     { extraHosts, volumes }:
     lib.concatStrings (
@@ -565,6 +563,29 @@ in
       '';
     };
 
+    extraHosts = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        "loom.patchwork.internal" = "100.75.125.1";
+      };
+      description = ''
+        Extra /etc/hosts entries (`--add-host`) for the production web and
+        worker containers. Use it for names that the host DNS can not
+        resolve, for example the AD domain controllers.
+      '';
+    };
+
+    volumes = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "/run/weave-ad:/run/weave/ad:ro" ];
+      description = ''
+        Extra bind mounts (`--volume src:dst[:opts]`) for the production web
+        and worker containers. Not for db:prepare.
+      '';
+    };
+
     deployAuthorizedKeys = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -803,6 +824,8 @@ in
           image
           environmentFile
           extraEnv
+          extraHosts
+          volumes
           dbRoles
           ;
         storageVolume = "weave_storage";

@@ -5,9 +5,32 @@ import os
 import re
 import sys
 
+import yaml
 from ansible.parsing.vault import VaultLib, VaultSecret
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def replace_key(plain, key, line):
+    """Replace the entry of a top-level key with `line`. None when the key is absent.
+
+    An entry can span several lines (a block mapping or list). Its other lines are indented,
+    or start with "- ", with blank lines between them.
+    """
+    pat = re.compile(rf"^{re.escape(key)}:.*(?:\n+(?:[ \t]+\S|-(?:[ \t]|$)).*)*", re.M)
+    new, n = pat.subn(lambda _m: line, plain, count=1)
+    return new if n else None
+
+
+def check_vault(old, new, key, value):
+    """Stop unless `new` is `old` with only `key` changed. Never prints YAML errors: they quote the vault."""
+    try:
+        want = {**(yaml.safe_load(old) or {}), key: value}
+        ok = yaml.safe_load(new) == want
+    except (yaml.YAMLError, TypeError):
+        ok = False
+    if not ok:
+        sys.exit(f"vault-set: setting {key} would damage the vault, nothing written. Edit it with ansible-vault edit.")
 
 
 def main():
@@ -57,20 +80,19 @@ def main():
         sys.exit(f"vault-set: {a.file} is not a whole-file vault")
     plain = vault.decrypt(blob).decode()
 
-    pat = re.compile(rf"^{re.escape(a.key)}:.*$", re.M)
-    if pat.search(plain):
+    new = replace_key(plain, a.key, line)
+    if new is not None:
         if a.no_clobber:
             print(f"vault-set: {a.key} already set, left as is (--no-clobber)")
             return
-        plain, n = pat.subn(lambda _m: line, plain, count=1)
         action = "replaced"
     else:
-        if not plain.endswith("\n"):
-            plain += "\n"
-        plain += line + "\n"
+        new = plain if plain.endswith("\n") else plain + "\n"
+        new += line + "\n"
         action = "added"
+    check_vault(plain, new, a.key, value)
 
-    enc = vault.encrypt(plain.encode())
+    enc = vault.encrypt(new.encode())
     mode = os.stat(a.file).st_mode & 0o777
     tmp = a.file + ".tmp"
     with open(tmp, "wb") as fh:

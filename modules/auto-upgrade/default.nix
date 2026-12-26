@@ -73,7 +73,7 @@ in
         StateDirectory = "patchwork-upgrade";
         TimeoutStartSec = "1h";
       };
-      # requireChecks: it switches only after all GitHub check runs of the commit
+      # It switches only after all GitHub check runs of the commit
       # passed. A commit with no check runs waits.
       script = ''
         set -euo pipefail

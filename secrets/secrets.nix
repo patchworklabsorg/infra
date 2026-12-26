@@ -27,9 +27,9 @@ let
   #   restricted-staging-<app>.age  recipients: jsp, hem
   # The app host that connects needs the same file, so add it as a recipient.
   #
-  # ad-join.age: the svc-lnx-join password only (vault key
-  # vault_ad_join_password_patchwork). Recipients: jsp and every lab host.
-  # modules/ad-join uses it when the file exists.
+  # ad-join.age: the svc-lnx-join password only. Recipients: jsp and
+  # every lab host.
+  # Every host that joins the domain needs the file to build.
   #
   # weave-ldap.age: the svc-weave-ldap password only (ad/README.md, Weave).
   # Recipients: jsp and alastor, the host that runs Weave. To rotate: set a new password in AD, then `agenix -e`.

@@ -1,7 +1,7 @@
 name: CI
 
 # The lab hosts switch to a commit on main only after these checks passed on
-# it (modules/auto-upgrade, requireChecks). A red main stops every host.
+# it (modules/auto-upgrade). A red main stops every host.
 
 on:
   # A branch is tested through its pull request. Every push to a branch used

@@ -293,7 +293,7 @@ Make each temporary account, such as the one for the Weave staging tests, in `Us
 - Name the account `test-<purpose>`, and write the owner and the end date in its description.
 - Use only a staging Weave id (`SPWL...`) as `employeeID`. Production Weave looks for `PWL...` ids, so it does not find the account. Never use the `PWL...` id of a person: production Weave would then link that person to the test account.
 - Do not add the account to a group. It then has no access that needs a group, such as a lab host or the VPN. It is still in Domain Users.
-- The default password policy applies, not `PSO-Staff`. It has a minimum password age of 1 day. Before each password change on the same day, set "change password at next logon", or AD refuses the change for its age.
+- The default password policy applies, not `PSO-Staff`. It has a minimum password age of 1 day. Before a password change within 24 hours of the last one, set "change password at next logon", or AD refuses the change for its age. A reset without the current password does not have this limit.
 - Keep this OU out of Entra Cloud Sync. The sync scope names `Users/Staff` and `Users/Board-Only`. Never set it to `Users` or to an OU above it, because that includes this OU.
 - `svc-weave-ldap` has the same rights here as on the people OUs. `password-reset` has none.
 - Delete the account when the test ends, and remove the link in staging Weave. Weave pins the `objectGUID`, so a new account with the same Weave id does not work until the link is removed.

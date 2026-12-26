@@ -31,7 +31,7 @@ Declarative infrastructure for Patchwork Labs: every Patchwork host, the NixOS m
 | `bin/new-selvage-staging-secrets` | The same for Selvage staging: the restricted staging password (hem:5433) and the staging env file. Reads the existing central staging password with your age identity. Prints no value. |
 | `bin/new-stash-krater-events-secret` | Writes the secret that signs Stash's events to Krater, for staging or production. Prints no value. |
 | `bin/set-env-secret` | Sets keys in an agenix env file, for example a Weave client id and secret. Asks for each value with the echo off. Prints no value. |
-| `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. Production is off until `hosts/weft/krater-production.nix` turns it on. |
+| `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. `hosts/weft/krater-production.nix` is production's switch. |
 | `tests/` | NixOS VM tests. |
 | `secrets/` | agenix secrets. `secrets.nix` lists the recipients of each file. |
 | `ansible/` | Ansible for the Windows hosts and AD: `windows.yml`, `ad.yml`. See `ansible/README.md`. |
@@ -204,7 +204,7 @@ alastor also rebuilds itself at 04:00 from `jaspermayone/infra` `main`. It uses 
 
 ## Krater on weft
 
-Krater staging runs on weft. Krater production is configured on weft too, and its secrets exist, but it is off until `hosts/weft/krater-production.nix` turns it on (the checklist is in `hosts/weft/krater.nix`). weft is its own VM, so the people who run Krater cannot read the other apps' secrets. alastor routes `krater-staging.patchworklabs.org` and `krater-staging-storage.patchworklabs.org` to nginx on weft over the tailnet (`nixosModules.edge-alastor`).
+Krater staging and production run on weft. `hosts/weft/krater-production.nix` is production's switch. weft is its own VM, so the people who run Krater cannot read the other apps' secrets. alastor routes `krater-staging.patchworklabs.org` and `krater-staging-storage.patchworklabs.org` to nginx on weft over the tailnet (`nixosModules.edge-alastor`).
 
 Krater has no registry image. `krater-build` fetches one commit of `patchworklabsorg/krater` and builds it on weft with the repo's own Dockerfile. A deploy writes the commit to `/var/lib/krater/source-rev`, then runs `systemctl start krater-build` (the running site keeps serving) and `systemctl restart krater-web`. Under blue/green (staging and production), the old site and the old `krater-worker` keep running until the new release is healthy. Production is the same with `krater-prod` in place of `krater` (`/var/lib/krater-prod/source-rev`, `krater-prod-build`, `krater-prod-web`). So Krater releases do not need a change here. Only the module and its settings do. Staging does this by itself for each commit on Krater's `main` (`krater-follow`, see "Deploys from main").
 

@@ -3,9 +3,8 @@
 # ../central-db-schema.nix (the `krater` role and schema on skein), so the
 # three always change together.
 #
-# Before you set this to true, do the "Turn on production" checklist in
-# ./krater.nix. With it true and the Weave client id still empty, the weft
-# build fails on purpose.
+# With it true and an empty Weave client id in ./krater.nix, the weft build
+# fails on purpose.
 {
   enable = true;
 }

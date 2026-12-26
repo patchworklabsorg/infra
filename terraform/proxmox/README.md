@@ -286,7 +286,7 @@ The old resource `proxmox_virtual_environment_download_file.nixos_installer` is 
 
 ## Existing VMs
 
-skein, seam and warp are in the state. warp was created with `qm` and then imported. Only hem still has a commented `import` block in `main.tf`. If a VM exists before its first apply, uncomment its `import` block before the first plan. Then run the plan. The plan must show no destroy. The provider can show small differences in disk or NIC settings. Adjust the map or the resource until the plan is clean.
+If a VM exists before its first apply, add an `import` block for it to `main.tf` before the first plan (`to = proxmox_virtual_environment_vm.nixos["<name>"]`, `id = "<node>/<vmid>"`). Then run the plan. The plan must show no destroy. The provider can show small differences in disk or NIC settings. Adjust the map or the resource until the plan is clean.
 
 The resource has `prevent_destroy`. It ignores the CD-ROM, the boot order, the power state, the description and the tags. You detach the ISO after the install, and Terraform leaves it alone.
 
@@ -295,7 +295,7 @@ The resource has `prevent_destroy`. It ignores the CD-ROM, the boot order, the p
 1. Add the host to `hosts` in `flake.nix`.
 2. Add the host to `linuxHosts` in `ad/org.json`.
 3. Add an entry to the `vms` map in `variables.tf`.
-4. Add a commented `import` block if the VM already exists.
+4. Add an `import` block if the VM already exists. See "Existing VMs".
 5. Plan, apply, then install with nixos-anywhere from the installer ISO. See "Install a host" in the root `README.md`.
 
 ## Memory warning

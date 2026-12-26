@@ -84,7 +84,7 @@ The old tree is `OU=Patchwork-Objects`. Do these steps in order, with `-WhatIf` 
 1. `.\converge.ps1` (Build). This makes the new tree. It moves nothing.
 2. Run Build again. It removes the daily accounts from the admin groups only when each admin account is enabled and had a Domain Admins path before the run started. The run that adds the `tier0-admins` path never removes the old path. Direct memberships of admin accounts (for example `adm_mayonej` in Domain Admins) are only reported. They stay until JIT works and `tiering.jit.removeStanding` is `true` (see "Tier 0").
 3. Point the join rights at the new computer OUs. In `ansible/inventory/group_vars/patchwork.yml`, set `ad_computer_ou_server` to `OU=Servers,OU=Patchwork,DC=patchwork,DC=internal` and `ad_computer_ou_client` to `OU=Computers,OU=Patchwork,DC=patchwork,DC=internal`. Run `ansible-playbook ad.yml -t join-delegation`.
-4. Set `patchwork.ad.computerOU` in `modules/ad-join` to the new `Servers` OU.
+4. Set `computerOU` in `modules/ad-join` to the new `Servers` OU.
 5. `.\converge.ps1 -Phase Migrate`. It copies the GPO links to the new OUs, moves every object, and changes the `lnx-*` and app groups to domain local. It reports each object that it cannot place. Add each one to `org.json` and run Migrate again.
 6. Check: SSH to a lab host as an AD user, sudo, VPN login through shuttle, GPOs on bobbin and shuttle (`gpresult /r`).
 7. `.\converge.ps1 -Phase Prune`. It deletes the old OUs. It refuses while any object is still in them.

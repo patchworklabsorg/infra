@@ -235,7 +235,7 @@ Each DC keeps its own events. A JIT grant makes two events: one from the endpoin
 
 This section is optional. Do it only when you want mail.
 
-The DCs send through the Google Workspace SMTP relay, `smtp-relay.gmail.com` port 587 with STARTTLS. They do not log in. The relay accepts mail from the lab WAN address `69.54.28.49`. The sender is `ad-alerts@patchworklabs.org`, the recipient is `security@patchworklabs.org`. These values are in `inventory/group_vars/patchwork.yml` (`ad_alert_*`). The DCs use them only when mail is enabled. No secret is involved.
+The DCs send through the Google Workspace SMTP relay, `smtp-relay.gmail.com` port 587 with STARTTLS. They do not log in. The relay accepts mail from the lab WAN address `69.54.28.49`, which is set only in the Google Admin console. The sender is `ad-alerts@patchworklabs.org`, the recipient is `security@patchworklabs.org`. The relay, the sender and the recipient are in `inventory/group_vars/patchwork.yml` (`ad_alert_*`). The DCs use them only when mail is enabled. No secret is involved.
 
 Do this once in the Google Admin console:
 

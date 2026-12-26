@@ -455,7 +455,7 @@ alastor has little free memory. Each `bin/rails` command starts one more copy of
 
 Before the merge:
 
-1. Every step of the staging test plan has passed (weave repo, `docs/ACTIVE_DIRECTORY.md`).
+1. The staging test plan is done (weave repo, `docs/ACTIVE_DIRECTORY.md`). On 2026-12-26 steps 2, 3, 6 and 8 passed. Step 5 (expired password) is not confirmed, and steps 7, 10 and 12 did not run. The owner accepted this. Until step 5 passes, do not give anybody a password that must change at the next logon.
 2. Find who Weave will link by itself. On loom: `Get-ADUser -LDAPFilter '(employeeID=*)' -Properties employeeID | Select-Object SamAccountName, Enabled, employeeID`. Look up the role of each person at `https://weave.patchworklabs.org/admin/users`. Get a yes for the links of those who are not admins. If one answer is no, do not merge.
 3. Each production admin has a passkey, or an email link that works and a second factor. When AD is on and Weave cannot use it, the password sign-in of every admin stops, linked or not. Check the same for each admin on staging that a test linked to AD: their staging password no longer works.
 4. Set a new `svc-weave-ldap` password, because staging has had the old one. Do steps 2 to 4 of "Start Weave on AD" above, without `Enable-ADAccount`. AD sign-in on staging stops when AD has the new password. Put the new `weave-ldap.age` in the pull request that turns AD on. If it is not there, production gets the old password. If it is on `main` before that pull request, staging gets the new one.
@@ -487,7 +487,7 @@ Then:
 15. A disabled AD account can get its password in step 13, but cannot sign in with it. Read `PasswordLastSet`: it must have the time of step 13. If it is empty, the account must still change its password at the next logon. When the password is set, enable the account on loom: `Enable-ADAccount <sam>`.
 16. Check the sync. Wait 5 minutes, then that person signs in at `https://myaccount.microsoft.com` with the new password. A password that must change at the next logon does not sync.
 
-`mayonej` cannot use "Forgot your password?" while the account has `adminCount=1` (see "What Weave cannot reach"). It must use the form that asks for the current password.
+An account with `adminCount=1` cannot use "Forgot your password?" (see "What Weave cannot reach"). It must use the form that asks for the current password. On 2026-12-24 none of the four staff and board accounts had it.
 
 ### Roll back AD in production Weave
 

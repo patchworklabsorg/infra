@@ -400,6 +400,10 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'http://127.0.0.1:$(port_of "$1")/healthz' "$converge"
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
+  # The CI deploy command puts source-rev back when the release does not start or the worker does not come up.
+  deploy=${lib.elemAt (lib.splitString "\"" (lib.head on.users.users.krater-deploy.openssh.authorizedKeys.keys)) 1}
+  grep -F 'systemctl restart krater-web || notStarted' "$deploy"
+  test "$(grep . "$deploy" | tail -1)" = notStarted
   # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
   events=/run/agenix/stash-krater-events-staging
   webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")

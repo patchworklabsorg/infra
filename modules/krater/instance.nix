@@ -66,19 +66,33 @@ let
       echo "${prefix}-deploy: send one full 40-character commit SHA" >&2
       exit 2
     fi
-    # A failed build puts the old SHA back. Otherwise the next restart of ${prefix}-web (a reboot, a
-    # host deploy) would build the broken commit again and the site would stay down.
+    # A failed build or start puts the old SHA back. Otherwise the next restart of ${prefix}-web (a
+    # reboot, a host deploy) would try the broken commit again.
     old=$(cat ${revFile} 2>/dev/null || true)
+    # An empty source-rev means the `rev` fallback.
+    restore() {
+      if [ -n "$old" ]; then
+        echo "$old" > ${revFile}
+      else
+        : > ${revFile}
+      fi
+    }
+    notStarted() {
+      restore
+      echo "${prefix}-deploy: $sha did not start; starting '$old' again" >&2
+      /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web || true
+      exit 1
+    }
     echo "$sha" > ${revFile}
     if ! /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl start ${prefix}-build; then
-      echo "$old" > ${revFile}
+      restore
       echo "${prefix}-deploy: the build of $sha failed; source-rev is back at '$old'" >&2
       exit 1
     fi
     ${lib.optionalString cfg.blueGreen.enable ''
       oldWorker=$(${systemctl} show --property InvocationID --value ${prefix}-worker)
     ''}
-    /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web
+    /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web || notStarted
     # krater-worker restarts with krater-web and can still be starting. Blue/green: the old worker can still
     # be finishing its tasks, so wait for another run of the unit.
     for _ in $(seq 1 ${if cfg.blueGreen.enable then "120" else "30"}); do
@@ -89,8 +103,8 @@ let
       fi
       sleep 2
     done
-    ${systemctl} is-active ${prefix}-web ${prefix}-worker
-    exit 1
+    ${systemctl} is-active ${prefix}-web ${prefix}-worker || true
+    notStarted
   '';
 
   baseUrl = "https://${cfg.domain}";

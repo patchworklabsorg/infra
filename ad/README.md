@@ -96,10 +96,11 @@ Each person gets a username made of the last name and the first letter of the fi
 
 - No check enforces this rule. The person who adds the account must follow it, and so must Weave when it creates members.
 - The username is the sAMAccountName and also the part of the UPN before the @.
-- The rule is the same for staff, directors and the members that Weave creates.
+- The rule is the same for staff, directors and the members that Weave creates. Only the login domain is different: staff and directors log in as `<username>@patchworklabs.org`, members as `<username>@members.patchworklabs.org`. So a member login never looks like a staff address and never matches a mail alias or a Workspace group. The `@members` address has no mailbox.
+- One username belongs to one person in all domains. `mayonej1` is never a member and a different staff person.
 - A name is taken when any user, group or computer in the domain has it as sAMAccountName, in any OU, also `Disabled`. It is also taken when an account has it as a UPN name or an address (`mail`, `proxyAddresses`), when a Workspace group has it as an address, or when `org.json` uses it.
 - Do not give the username of a former person to another person. Old files, logs and mail belong to that name.
-- A username does not change when a person with the same name leaves, or when a member becomes staff.
+- A username does not change when a person with the same name leaves, or when a member becomes staff. In that case only the login domain changes. First check that the username is not a mail alias or a Workspace group address on `patchworklabs.org`.
 - Use only `a-z` and `0-9`. Write other letters in `a-z` first (`Muñoz` is `munoz`), then leave out spaces, hyphens and apostrophes. A person with one name gets that name, with no first letter. If nothing is left, an admin chooses the name.
 - Use 16 characters at most, with the number. AD permits 20 in a sAMAccountName, and `adm_` needs four. Shorten the last name, and keep the first letter and the number.
 - Admin accounts are `adm_<username>`, service accounts are `svc-<name>` and test accounts are `test-<purpose>`.
@@ -417,7 +418,7 @@ Weave owns each member object that it creates. An owner can change the ACL of it
 - **No takeover by name.** Weave picks the sAMAccountName of a member. Build never manages an account that is in `Users/Members` (or in the old `Members` OU), even when its name is a `sam` in `org.json`. It reports the account and does not add it to a group. Without this, a member named like a new admin entry would get the groups of that entry, up to Domain Admins.
 - **Owner report.** Build reports each managed account whose owner is `svc-weave-ldap`.
 
-To make a member into staff: move the account out of `Users/Members` by hand, set its owner to Domain Admins (`dsacls "<dn>" /takeownership`, as a Domain Admin), add it to `org.json` with its sAMAccountName as `sam`, then run Build.
+To make a member into staff: check the username (see "Usernames"), move the account out of `Users/Members` by hand, set its owner to Domain Admins (`dsacls "<dn>" /takeownership`, as a Domain Admin), add it to `org.json` with its sAMAccountName as `sam`, then run Build.
 
 ### The link: employeeID
 
@@ -433,7 +434,8 @@ A key that is absent is not managed: Build does not clear an `employeeID` that i
 
 - Find the account by `employeeID`. Accept a bind only for an account in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects` or `Users/Members`. Staging Weave also accepts `Users/Test`. Weave searches all of `OU=Patchwork` today and has no list of OUs.
 - Limit wrong passwords per account below the AD lockout (`PSO-Staff`: 10 in 15 minutes; default policy: 10 in 15 minutes). Read `badPwdCount` before the bind and stop near the limit. Otherwise anybody on the internet can lock a person out of AD (VPN, sudo, every AD sign-in) through the Weave login page.
-- Give each member a username by the rule in "Usernames". Look in the whole domain for the name as a sAMAccountName, UPN name, `mail` or `proxyAddresses`: AD itself does not refuse a name that is an alias of another person. If AD refuses the name because another account got it first, try the next number. Weave cannot see Workspace group addresses, or `org.json` entries that Build did not apply yet. Decide how Weave gets these names, and which UPN suffix a member gets, before Weave creates members.
+- Give each member a username by the rule in "Usernames". Look in the whole domain for the name as a sAMAccountName, UPN name, `mail` or `proxyAddresses`: AD itself does not refuse a name that is an alias of another person. If AD refuses the name because another account got it first, try the next number. Weave cannot see `org.json` entries that Build did not apply yet, so run Build soon after you add a person. It cannot see Workspace group addresses, but a member login cannot match one.
+- Set the UPN of a member to `<username>@members.patchworklabs.org`. `upnSuffix` on `Users/Members` in `org.json` is the domain, and Build adds it to the forest. Build does not write the UPN of a member.
 - Keep a suspended member in `Users/Members`. Build does not take over an account by name there, but it does in `Disabled`.
 - Disable a member. Do not delete one: `svc-weave-ldap` has no delete right.
 - `ganymede-users` has `"manageMembers": false`, but `svc-weave-ldap` has no right on it. An admin manages its members by hand until a later change gives Weave that right.

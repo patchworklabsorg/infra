@@ -186,6 +186,7 @@ Check 'svc-service gets UPN service@patchworklabs.org' ((Get-ADUser -Filter "Sam
 Check 'cj gets the HackBoston domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'cj'" -Properties UserPrincipalName).UserPrincipalName -eq 'cj@hackboston.dev')
 Check 'wei gets the hackathon.help domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'wei'" -Properties UserPrincipalName).UserPrincipalName -eq 'wei@hackathon.help')
 Check 'project UPN suffixes added to the forest' ((Get-ADForest).UPNSuffixes -contains 'hackboston.dev' -and (Get-ADForest).UPNSuffixes -contains 'hackathon.help')
+Check 'member UPN suffix added to the forest' ((Get-ADForest).UPNSuffixes -contains 'members.patchworklabs.org')
 Check 'lnx-warp-users created DomainLocal' ((G 'lnx-warp-users').GroupScope -eq 'DomainLocal')
 Check 'lnx-skein-users holds only infra' (((MembersOf 'lnx-skein-users') -join ',') -eq 'infra')
 Check 'lnx-weft-admins holds infra and weft-admins (hostGroupMembers)' ((((MembersOf 'lnx-weft-admins') | Sort-Object) -join ',') -eq 'infra,weft-admins')

@@ -19,7 +19,7 @@
     { "path": "Users/Sponsored-Projects/HackBoston", "description": "HackBoston (hackboston.dev)", "upnSuffix": "hackboston.dev" },
     { "path": "Users/Sponsored-Projects/hackathon.help", "description": "hackathon.help", "upnSuffix": "hackathon.help" },
     { "path": "Users/Members", "description": "Community members. Weave (svc-weave-ldap) creates and changes these; converge.ps1 does not.", "managed": false,
-      "owner": "svc-weave-ldap" },
+      "owner": "svc-weave-ldap", "upnSuffix": "members.patchworklabs.org" },
     { "path": "Users/Test", "description": "Temporary test accounts. Not synced to Microsoft 365. Delete each account after its test." },
     { "path": "Service-Accounts", "description": "Non-human accounts for integrations" },
     { "path": "Disabled", "description": "Suspended users, all access off (Workspace: Purgatory)" },

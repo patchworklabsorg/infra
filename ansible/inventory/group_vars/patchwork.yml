@@ -88,7 +88,7 @@ ad_alert_mail_enabled: false
 
 # The values below are used only when mail is enabled. The DCs then send
 # through the Google Workspace SMTP relay: STARTTLS on 587, no login. The
-# relay accepts the lab WAN address. Add it in the Google Admin console:
+# relay accepts the lab WAN address, 69.54.28.49. Add it in the Google Admin console:
 # Apps > Google Workspace > Gmail > Routing > SMTP relay service, "Only
 # accept mail from the specified IP addresses", require TLS.
 ad_alert_smtp_host: smtp-relay.gmail.com

@@ -22,10 +22,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  # Each part evaluates and builds only what it needs, on a machine of its own.
+  part:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: evaluate
+            run: nix flake check --no-build --all-systems
+          # `other checks` has every check that has no part of its own, so a new check needs no change here.
+          - name: ad-org
+            checks: ^ad-org$
+          - name: central-db
+            checks: ^central-db$
+          - name: krater-weft
+            checks: ^krater-weft$
+          - name: other checks
+            checks: other
+          # deploy-activate-<host> builds the whole system of a lab host. Two parts share the hosts.
+          - name: hosts (1)
+            checks: ^deploy-
+            half: 1
+          - name: hosts (2)
+            checks: ^deploy-
+            half: 2
     steps:
       # No submodules: ansible/vault is private, and no check needs it.
       - uses: actions/checkout@v4
@@ -37,13 +62,39 @@ jobs:
             system-features = nixos-test benchmark big-parallel kvm
 
       - name: Evaluate every system
-        run: nix flake check --no-build --all-systems
+        if: matrix.run
+        run: ${{ matrix.run }}
 
       - name: Build the x86_64-linux checks
-        run: nix flake check -L
-
-      - name: Build every lab host
+        if: matrix.checks
+        env:
+          CHECKS: ${{ matrix.checks }}
+          HALF: ${{ matrix.half }}
         run: |
-          for host in $(nix eval --json .#nixosConfigurations --apply builtins.attrNames | jq -r '.[]'); do
-            nix build -L --no-link ".#nixosConfigurations.$host.config.system.build.toplevel"
-          done
+          all=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames | jq -r '.[]')
+          if [ "$CHECKS" = other ]; then
+            checks=$(grep -vE '^(ad-org|central-db|krater-weft)$|^deploy-' <<<"$all")
+          else
+            checks=$(grep -E "$CHECKS" <<<"$all")
+          fi
+          if [ -n "$HALF" ]; then
+            checks=$(awk -v half="$HALF" '$0 ~ /^deploy-activate-/ && ++n { host = n } $0 ~ /^deploy-schema-/ { host = ++m } host % 2 == half % 2' <<<"$checks")
+          fi
+          echo "$checks"
+          [ -n "$checks" ]
+          nix build -L --no-link $(printf '.#checks.x86_64-linux.%s ' $checks)
+
+  # The one check that the ruleset of main requires. It must run and fail when a part fails: GitHub takes a skipped
+  # check for a passed one.
+  check:
+    if: always()
+    needs: part
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.part.result }}
+        run: |
+          echo "$RESULT"
+          [ "$RESULT" = success ]

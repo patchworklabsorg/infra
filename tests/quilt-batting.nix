@@ -73,6 +73,9 @@ pkgs.runCommand "quilt-batting" { } ''
   test ${lib.boolToString (host.environment.etc ? "traefik/conf.d/quilt.toml")} = false
   grep -F -- '-b 127.0.0.1 -p 3005' ${host.systemd.services.quilt-web.serviceConfig.ExecStart}
   grep -F 'good_job start' ${host.systemd.services.quilt-worker.serviceConfig.ExecStart}
+  # The worker runs the image ID of the web container, not the moving tag.
+  grep -F "inspect -f '{{.Image}}' quilt-web)" ${svc.quilt-worker.serviceConfig.ExecStart}
+  absent 'ghcr.io' ${svc.quilt-worker.serviceConfig.ExecStart}
 
   # Production: RAILS_ENV=production, the production env file, no sandbox.
   grep -F 'RAILS_ENV=production' ${svc.quilt-web.serviceConfig.ExecStart}

@@ -16,7 +16,6 @@
 #   PVE_NODE      node name
 #   PVE_VMID      VM ID
 #   PVE_ISO       volume ID of the answer ISO (attach only)
-#   PVE_IFACE     CD-ROM interface (default ide0)
 #   PROXMOX_VE_API_TOKEN  the same token as the provider. Never printed.
 #   PROXMOX_VE_INSECURE   "true" to accept a self-signed certificate
 set -euo pipefail
@@ -24,7 +23,7 @@ set -euo pipefail
 action="${1:?usage: attach-unattend.sh attach|detach}"
 : "${PVE_ENDPOINT:?}" "${PVE_NODE:?}" "${PVE_VMID:?}"
 : "${PROXMOX_VE_API_TOKEN:?PROXMOX_VE_API_TOKEN is not set}"
-iface="${PVE_IFACE:-ide0}"
+iface=ide0
 base="${PVE_ENDPOINT%/}/api2/json/nodes/$PVE_NODE/qemu/$PVE_VMID"
 
 curl_opts=(-sS -f)

@@ -174,7 +174,6 @@ resource "terraform_data" "spool_unattend_cdrom" {
       PVE_NODE     = self.input.node
       PVE_VMID     = self.input.vmid
       PVE_ISO      = self.input.iso
-      PVE_IFACE    = "ide0"
     }
   }
 
@@ -185,7 +184,6 @@ resource "terraform_data" "spool_unattend_cdrom" {
       PVE_ENDPOINT = self.input.endpoint
       PVE_NODE     = self.input.node
       PVE_VMID     = self.input.vmid
-      PVE_IFACE    = "ide0"
     }
   }
 }

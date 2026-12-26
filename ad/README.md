@@ -94,6 +94,7 @@ The old tree is `OU=Patchwork-Objects`. Do these steps in order, with `-WhatIf` 
 
 Each person gets a username made of the last name and the first letter of the first name, in lower case. If the name is taken, add a number, from 1 up: the first free one. Jasper Mayone is `mayonej`. If Jade Mayone joins later, Jade is `mayonej1`, and the next one is `mayonej2`.
 
+- No check enforces this rule. The person who adds the account must follow it, and so must Weave when it creates members.
 - The username is the sAMAccountName and also the part of the UPN before the @.
 - The rule is the same for staff, directors and the members that Weave creates.
 - A name is taken when any user, group or computer in the domain has it as sAMAccountName, in any OU, also `Disabled`. It is also taken when an account has it as a UPN name or an address (`mail`, `proxyAddresses`), when a Workspace group has it as an address, or when `org.json` uses it.

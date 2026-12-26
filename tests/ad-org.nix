@@ -71,16 +71,17 @@ let
     lib.concatMap (
       u:
       lib.optional (!builtins.isList u.aliases) "${u.sam}: aliases must be a list"
-      ++ lib.optional (
-        u.kind != "disabled" && (u.kind != "person" || suffixOf u != org.upnSuffix)
-      ) "${u.sam}: aliases is only for a person with a ${org.upnSuffix} UPN. A sponsored project keeps its mail on Google and must not get proxyAddresses."
+      ++
+        lib.optional (u.kind != "disabled" && (u.kind != "person" || suffixOf u != org.upnSuffix))
+          "${u.sam}: aliases is only for a person with a ${org.upnSuffix} UPN. A sponsored project keeps its mail on Google and must not get proxyAddresses."
       ++ lib.optional (u ? mail) "${u.sam}: aliases sets mail to the UPN, so remove mail"
       ++ map (a: "${u.sam}: alias ${toString a} must be the part before the @, in lower case") (
         builtins.filter (a: !builtins.isString a || builtins.match aliasPattern a == null) (aliasesOf u)
       )
     ) aliasUsers
-    ++ lib.optional (dupes addresses != [ ])
-      "an email address (UPN, alias or mail) is on two users: ${toString (dupes addresses)}";
+    ++ lib.optional (
+      dupes addresses != [ ]
+    ) "an email address (UPN, alias or mail) is on two users: ${toString (dupes addresses)}";
 
   # Password policies. Every account that is not disabled must get a PSO
   # through a role group, so no account falls to the default by mistake.
@@ -322,17 +323,17 @@ let
   # Groups that must never get root on a lab host through hostGroupMembers:
   # every tier 0 group, the tier 1 and helpdesk groups, the delegated access
   # groups, and the groups in "privileged".
-  privilegedForHosts =
-    [
-      org.privileged.tier0Group
-      "tier1-admins"
-      "tier2-helpdesk"
-      "password-reset"
-      "server-computer-admin"
-    ]
-    ++ org.privileged.groups
-    ++ builtins.filter (n: lib.hasPrefix "tier0" n) (map (g: g.name) (org.roleGroups ++ org.resourceGroups))
-    ++ (if tiering == null then [ ] else [ (tiering.jit.group or org.privileged.tier0Group) ]);
+  privilegedForHosts = [
+    org.privileged.tier0Group
+    "tier1-admins"
+    "tier2-helpdesk"
+    "password-reset"
+    "server-computer-admin"
+  ]
+  ++ org.privileged.groups
+  ++ builtins.filter (n: lib.hasPrefix "tier0" n) (
+    map (g: g.name) (org.roleGroups ++ org.resourceGroups)
+  );
   managedGroups = org.roleGroups ++ org.resourceGroups;
   managedNames = map (g: g.name) managedGroups;
   hostNames =
@@ -483,6 +484,9 @@ let
             u: (u.weaveId or null) != null && builtins.match weaveIdRe u.weaveId == null
           ) org.users
         )
+    ++ map (u: "${u.sam}: Users/Test is only for temporary accounts that are not in org.json") (
+      builtins.filter (u: atOrBelow u.ou "Users/Test") org.users
+    )
     ++ lib.optional (dupes weaveIds != [ ]) "duplicate weaveIds: ${toString (dupes weaveIds)}"
     ++ map (u: "${u.sam}: upn is the part before the @, without the @") (
       builtins.filter (u: u ? upn && lib.hasInfix "@" u.upn) org.users
@@ -526,7 +530,9 @@ let
     ++ lib.concatMap (
       g:
       map (m: "${g.name}: member ${m} is not a role group") (
-        builtins.filter (m: !lib.elem m roleNames && !((g.allowUserMembers or false) && lib.elem m sams)) g.members
+        builtins.filter (
+          m: !lib.elem m roleNames && !((g.allowUserMembers or false) && lib.elem m sams)
+        ) g.members
       )
     ) (org.hostGroups ++ org.resourceGroups)
     # "allowUserMembers": a resource group that also holds people directly

@@ -8,7 +8,8 @@ locals {
       wiki          = false
       projects      = true
       delete_branch = true
-      checks        = ["test", "runner"]
+      # sandbox runs on pull requests only. In the queue it is skipped, which counts as passed.
+      checks = ["test", "runner", "sandbox", "agent-update"]
       # CI builds an image for the tip of each push, and every commit needs one.
       queue_group = 1
     }
@@ -261,6 +262,13 @@ locals {
         { actor_type = "OrganizationAdmin", actor_id = null, bypass_mode = "always" },
       ]
     }
+  }
+
+  # Repos where only the paths in .github/CODEOWNERS need a review, from their owner. All else merges as before.
+  # bypass_user = the owner's numeric GitHub ID: nobody can approve their own pull request. Org owners can't bypass it.
+  owner_reviews = {
+    # What runs on partner machines (krater docs/compute/partner.md).
+    "krater" = { bypass_user = 65788728 }
   }
 
   all_teams = merge(github_team.root, github_team.child)

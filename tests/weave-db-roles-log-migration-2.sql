@@ -1,4 +1,3 @@
--- tests/weave-db-roles-log-migration-2.sql
 -- What Weave's migration 20261020130000_create_roles does to the database,
 -- after migration 1. Copied the same way as weave-db-roles-log-migration-1.sql.
 

@@ -15,6 +15,7 @@
 { config, ... }:
 {
   imports = [
+    ../app-host.nix
     ../proxmox-vm.nix
     ../../modules/common
     ./selvage.nix
@@ -82,13 +83,10 @@
       };
     in
     {
-      enable = true;
       # A change to the nginx config reloads nginx, not restarts it, so a
       # change to the staging vhost does not drop production's Slack requests.
       enableReload = true;
-      # Only alastor reaches this, over the tailnet. alastor terminated TLS and
-      # set X-Forwarded-For and X-Forwarded-Proto (https); pass them on as they
-      # are. recommendedProxySettings would set X-Forwarded-Proto to http.
+      # The headers of ../app-host.nix, which this replaces, and a log format.
       commonHttpConfig = ''
         set_real_ip_from 100.64.0.0/10;
         real_ip_header X-Forwarded-For;
@@ -104,29 +102,14 @@
       '';
       virtualHosts.selvage = {
         serverName = "selvage.patchworklabs.org";
-        listen = [
-          {
-            addr = "0.0.0.0";
-            port = 80;
-          }
-        ];
         locations = selvageLocations upstream;
       };
       # Selvage staging, the same paths on its own port.
       virtualHosts.selvage-staging = {
         serverName = "selvage-staging.patchworklabs.org";
-        listen = [
-          {
-            addr = "0.0.0.0";
-            port = 80;
-          }
-        ];
         locations = selvageLocations "http://127.0.0.1:${toString config.patchwork.services.selvage.staging.port}";
       };
     };
-  # nginx is a host service, so the NixOS firewall applies to it (Docker's
-  # published ports would bypass it). Open only on the tailnet.
-  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 80 ];
 
   system.stateVersion = "26.05";
 }

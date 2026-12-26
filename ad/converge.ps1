@@ -1237,7 +1237,7 @@ function Sync-SiloMembers($Silo) {
     $granted = @()
     if ($Silo) {
         $granted = @(Get-Prop (Get-ADObject -Identity $Silo.DistinguishedName -Properties 'msDS-AuthNPolicySiloMembers' @ad) `
-                'msDS-AuthNPolicySiloMembers' | ForEach-Object { "$_" })
+                'msDS-AuthNPolicySiloMembers' | Where-Object { $_ } | ForEach-Object { "$_" })
     }
     $sams = @($t.users) + @($t.computers | ForEach-Object { "$_`$" })
     $wantedDNs = @()

@@ -10,6 +10,7 @@ This root manages the GitHub org `patchworklabsorg` with the `integrations/githu
 - Org settings in `settings.tf`, with the live values. The org does not require two-factor authentication. Members can create repositories.
 - Rulesets on the default branch of `weave`, `infra`, `dns` and `core`.
 - A merge queue on the default branch of every public repository.
+- A code owner review on `krater`, for the paths in its `.github/CODEOWNERS` only (`local.owner_reviews`).
 
 It does not manage repo contents, secrets, Actions variables, webhooks or two-factor authentication.
 

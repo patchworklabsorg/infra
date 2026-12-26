@@ -111,12 +111,6 @@ in
   # Set from the one switch for Krater production
   # (../weft/krater-production.nix). An option only so that the test can turn
   # the routes on: set the switch file, not this.
-  options.patchwork.edge.kraterEdgePing = lib.mkOption {
-    type = lib.types.bool;
-    default = true;
-    description = "Ping Krater's /healthz/edge every minute, so it knows its runners can reach it.";
-  };
-
   options.patchwork.edge.kraterProduction = lib.mkOption {
     type = lib.types.bool;
     default = (import ../weft/krater-production.nix).enable;
@@ -139,7 +133,8 @@ in
   # option. Inside `config`, so that reading `options` here can't recurse.
   config = lib.mkMerge [
     {
-      systemd.services.krater-edge-ping = lib.mkIf config.patchwork.edge.kraterEdgePing {
+      systemd.services.krater-edge-ping = {
+        # Krater's /healthz/edge, every minute, so it knows its runners can reach it.
         description = "Tell Krater its runners' path to it works";
         path = [ pkgs.curl ];
         serviceConfig = {
@@ -187,7 +182,7 @@ in
         '';
       };
 
-      systemd.timers.krater-edge-ping = lib.mkIf config.patchwork.edge.kraterEdgePing {
+      systemd.timers.krater-edge-ping = {
         wantedBy = [ "timers.target" ];
         timerConfig = {
           OnCalendar = "minutely";

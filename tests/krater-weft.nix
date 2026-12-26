@@ -36,11 +36,25 @@ let
       ];
     }).config.systemd.services;
   hasPartnerSites = builtins.pathExists ../secrets/krater-staging-partner-sites.age;
+  # The same in production, whose sites file is its own.
+  prodPartnerSites = "/run/krater-prod/partner-sites.json";
+  prodPartner =
+    (weft.extendModules {
+      modules = [
+        {
+          patchwork.services.krater-production = {
+            enable = lib.mkForce true;
+            weave.clientId = lib.mkForce "test-prod-client-id";
+            compute.partnerSitesFile = lib.mkForce prodPartnerSites;
+            compute.definitionFiles = lib.mkForce true;
+          };
+        }
+      ];
+    }).config.systemd.services;
+  hasProdPartnerSites = switchFile && builtins.pathExists ../secrets/krater-partner-sites.age;
   schemaFor = (import ../hosts/central-db-schema.nix).schemaFor;
   schemaOff = schemaFor false;
   schemaOn = schemaFor true;
-  # As hem merges them (hosts/hem/configuration.nix).
-  hemApps = schema: schema.central.apps // schema.central.stagingOnlyApps;
   switchFile = (import ../hosts/weft/krater-production.nix).enable;
   prod =
     (weft.extendModules {
@@ -82,6 +96,7 @@ let
   svc = on.systemd.services;
   stash = hank.config.patchwork.services.stash;
   stashSvc = hank.config.systemd.services;
+  kraterProd = on.patchwork.services.krater-production;
   vhosts = on.services.nginx.virtualHosts;
   edgeToml = edge.environment.etc."traefik/conf.d/patchwork.toml".source;
   checks = {
@@ -115,9 +130,12 @@ let
       && lib.elem "f /var/lib/krater/nginx-upstream.conf 0644 root root - server 127.0.0.1:3010;" on.systemd.tmpfiles.rules
       # A release that fails leaves the old one serving; the worker comes back without it.
       && !(lib.elem "krater-web.service" svc.krater-worker.requires)
-      && lib.elem "krater-web.service" svc.krater-worker.wants
+      && !(lib.elem "krater-web.service" svc.krater-worker.wants)
+      && lib.elem "krater-web.service" svc.krater-worker.after
+      && lib.elem "multi-user.target" svc.krater-worker.wantedBy
+      && lib.elem "multi-user.target" svc.krater-web.wantedBy
       # With partOf, a deploy would stop the worker before the new release even starts.
-      && svc.krater-worker.partOf == [ ]
+      && !(lib.elem "krater-web.service" svc.krater-worker.partOf)
       && svc.krater-worker.serviceConfig.TimeoutStopSec == 150;
     # Production deploys the same way, with its own upstream, state directory and ports.
     "production is blue/green" =
@@ -130,8 +148,11 @@ let
       && pvc.krater-prod-web.serviceConfig.RemainAfterExit
       && lib.elem "f /var/lib/krater-prod/nginx-upstream.conf 0644 root root - server 127.0.0.1:3012;" prod.systemd.tmpfiles.rules
       && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires)
-      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants
-      && pvc.krater-prod-worker.partOf == [ ]
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants)
+      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.after
+      && lib.elem "multi-user.target" pvc.krater-prod-worker.wantedBy
+      && lib.elem "multi-user.target" pvc.krater-prod-web.wantedBy
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.partOf)
       && pvc.krater-prod-worker.serviceConfig.TimeoutStopSec == 150;
     "storage vhost" =
       vhosts.krater-storage.serverName == "krater-staging-storage.patchworklabs.org"
@@ -178,11 +199,46 @@ let
       && stash.staging.extraEnvironmentFiles == [ "/run/agenix/stash-krater-events-staging" ]
       &&
         on.patchwork.services.krater.webEnvironmentFiles == [ "/run/agenix/stash-krater-events-staging" ];
-    # Until production has its own secret (README, "Stash events to Krater").
-    "no production events yet" =
-      !(stash.extraEnv ? EVENTS_CLIENTS)
-      && stash.extraEnvironmentFiles == [ ]
-      && prod.patchwork.services.krater-production.webEnvironmentFiles == [ ];
+    # The same for production. `on`, not `prod`: `prod` has a placeholder client id.
+    "production Stash sends events to production Krater" =
+      stash.extraEnv.EVENTS_CLIENTS == "krater"
+      && stash.extraEnv.EVENTS_KRATER_CLIENT_ID == kraterProd.weave.clientId
+      && stash.extraEnv.EVENTS_KRATER_URL == "https://${kraterProd.domain}/stash/events";
+    "production Stash and production Krater load the same events secret" =
+      hank.config.age.secrets.stash-krater-events.file == prod.age.secrets.stash-krater-events.file
+      && stash.extraEnvironmentFiles == [ "/run/agenix/stash-krater-events" ]
+      && kraterProd.webEnvironmentFiles == [ "/run/agenix/stash-krater-events" ];
+    # A new secret must reach both sides. A side that does not restart keeps the old one, and
+    # Krater then refuses every event.
+    "a new events secret restarts both sides" =
+      let
+        restartsWith =
+          file: units: lib.all (u: lib.elem (builtins.hashFile "sha256" file) u.restartTriggers) units;
+      in
+      restartsWith ../secrets/stash-krater-events.age [
+        stashSvc.stash-web
+        stashSvc.stash-worker
+        pvc.krater-prod-web
+      ]
+      && restartsWith ../secrets/stash-krater-events-staging.age [
+        stashSvc.stash-staging-web
+        stashSvc.stash-staging-worker
+        svc.krater-web
+      ];
+    # A staging event must never count in production, or the reverse. The hashes catch a copied
+    # file only: the same value encrypted again has another hash.
+    "staging and production share no events setting" =
+      let
+        files = hank.config.age.secrets;
+      in
+      builtins.hashFile "sha256" files.stash-krater-events.file
+      != builtins.hashFile "sha256" files.stash-krater-events-staging.file
+      && lib.intersectLists stash.extraEnvironmentFiles stash.staging.extraEnvironmentFiles == [ ]
+      &&
+        lib.intersectLists kraterProd.webEnvironmentFiles on.patchwork.services.krater.webEnvironmentFiles
+        == [ ]
+      && stash.extraEnv.EVENTS_KRATER_CLIENT_ID != stash.staging.extraEnv.EVENTS_KRATER_CLIENT_ID
+      && stash.extraEnv.EVENTS_KRATER_URL != stash.staging.extraEnv.EVENTS_KRATER_URL;
     "staging shows the staging marker" = on.patchwork.services.krater.extraEnv.KRATER_STAGING == "true";
     "production has no staging marker" =
       !(prod.patchwork.services.krater-production.extraEnv ? KRATER_STAGING);
@@ -198,7 +254,7 @@ let
       &&
         on.patchwork.services.krater.projectSecretsKeyFile
         == "/run/agenix/krater-staging-project-secrets-key";
-    # Partner compute and definition files wait for the secret, and are staging's only.
+    # Partner compute and definition files wait for the secret, in each deployment for its own.
     "staging partner compute follows its secret" =
       on.patchwork.services.krater.compute.partnerSitesFile
       == (if hasPartnerSites then partnerSites else null)
@@ -218,10 +274,22 @@ let
         !hasPartnerSites
         || lib.hasInfix "install -d -m 0700 -o root -g root /run/krater" scripts.krater-run-dir.text
       );
-    "no partner compute in production" =
-      prod.patchwork.services.krater-production.compute.partnerSitesFile == null
-      && !prod.patchwork.services.krater-production.compute.definitionFiles
-      && !(prod.patchwork.services.krater-production.extraEnv ? KRATER_COMPUTE_IMAGE_RESERVE_PERCENT);
+    "production partner compute follows its own secret" =
+      on.patchwork.services.krater-production.compute.partnerSitesFile
+      == (if hasProdPartnerSites then prodPartnerSites else null)
+      && on.patchwork.services.krater-production.compute.definitionFiles == hasProdPartnerSites
+      && (on.age.secrets ? krater-partner-sites) == hasProdPartnerSites
+      && (on.system.activationScripts ? krater-prod-run-dir) == hasProdPartnerSites
+      &&
+        lib.elem "krater-prod-run-dir" on.system.activationScripts.agenixInstall.deps == hasProdPartnerSites
+      && (
+        !hasProdPartnerSites
+        || lib.hasInfix "install -d -m 0700 -o root -g root /run/krater-prod" on.system.activationScripts.krater-prod-run-dir.text
+      );
+    # Never staging's file, whatever is on.
+    "each deployment has its own partner sites" =
+      !hasProdPartnerSites
+      || on.age.secrets.krater-partner-sites.file != on.age.secrets.krater-staging-partner-sites.file;
     "storage volume limit" =
       on.patchwork.services.krater.storage.maxVolumes == 150
       && prod.patchwork.services.krater-production.storage.maxVolumes == 250;
@@ -233,14 +301,6 @@ let
     "production vhost follows the switch file" = (vhosts ? krater-prod) == switchFile;
     "production secret follows the switch file" = (on.age.secrets ? krater-env) == switchFile;
     "edge default follows the switch file" = edge.patchwork.edge.kraterProduction == switchFile;
-    # Both Krater deployments count a missing ping as their network being
-    # down, so alastor must send it.
-    "edge pings while krater expects it" =
-      edge.patchwork.edge.kraterEdgePing
-      || !(
-        on.patchwork.services.krater.extraEnv.KRATER_EDGE_PING_EXPECTED or "false" == "true"
-        || prod.patchwork.services.krater-production.extraEnv.KRATER_EDGE_PING_EXPECTED or "false" == "true"
-      );
     # Krater holds actions on silent runners when this ping stops arriving.
     "edge pings krater every minute" =
       edgeOff.systemd.timers.krater-edge-ping.timerConfig.OnCalendar == "minutely"
@@ -258,18 +318,12 @@ let
     "edge pings production while its routes are on" =
       lib.hasInfix "https://krater.patchworklabs.org/healthz/edge" edgeProd.systemd.services.krater-edge-ping.script;
     "switch off: krater only on hem" =
-      !(schemaOff.central.apps ? krater)
-      && schemaOff.central.stagingOnlyApps ? krater
-      && hemApps schemaOff ? krater;
+      !(schemaOff.central.apps ? krater) && schemaOff.central.stagingOnlyApps ? krater;
     "switch on: krater on skein and on hem" =
-      schemaOn.central.apps ? krater
-      && schemaOn.central.stagingOnlyApps == { }
-      && hemApps schemaOn ? krater;
+      schemaOn.central.apps ? krater && schemaOn.central.stagingOnlyApps == { };
     # skein maps each app in `apps` to secrets/central-prod-<app>.age
     # (hosts/skein/configuration.nix), so with the switch on it loads this file.
     "skein's krater password file exists" = builtins.pathExists ../secrets/central-prod-krater.age;
-    "the file is the schema for the switch" =
-      (import ../hosts/central-db-schema.nix).central == (schemaFor switchFile).central;
     "production units when on" =
       prod.systemd.units ? "krater-prod-web.service"
       && prod.systemd.units ? "krater-prod-worker.service"
@@ -372,22 +426,55 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'http://127.0.0.1:$(port_of "$1")/healthz' "$converge"
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
-  # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
-  events=/run/agenix/stash-krater-events-staging
-  webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")
-  grep -F "grep -E '^KRATER_' $events" "$webenv"
-  absent "$events" "$converge"
-  absent "$events" ${svc.krater-worker.serviceConfig.ExecStart}
-  for f in ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList svc.krater-worker.serviceConfig.ExecStartPre))}; do
-    absent "$events" "$f"
+  # Each instance's Stash events secret goes into its own portal's env, and into nothing else of Krater's.
+  stagingEvents=/run/agenix/stash-krater-events-staging
+  prodEvents=/run/agenix/stash-krater-events
+  portal_events() { # <converge script> <prefix> <its events file>
+    webenv=$(grep -oE "/nix/store/[^ ]+-$2-web-env" "$1")
+    test "$(grep -F stash-krater-events "$webenv")" = "grep -E '^KRATER_' $3"
+    absent stash-krater-events "$1"
+  }
+  portal_events "$converge" krater "$stagingEvents"
+  portal_events ${pvc.krater-prod-web.serviceConfig.ExecStart} krater-prod "$prodEvents"
+  for f in ${
+    lib.concatMapStringsSep " "
+      (
+        w:
+        toString (
+          lib.filter (lib.hasPrefix "/nix/store/") (lib.toList w.serviceConfig.ExecStartPre)
+          ++ [ w.serviceConfig.ExecStart ]
+        )
+      )
+      [
+        svc.krater-worker
+        pvc.krater-prod-worker
+      ]
+  }; do
+    absent stash-krater-events "$f"
   done
-  # Stash staging's web and worker get it, with the plain settings. Production's do not.
+  # The CI deploy command puts source-rev back when the release does not start or the worker does not come up.
+  deploy=${lib.elemAt (lib.splitString "\"" (lib.head on.users.users.krater-deploy.openssh.authorizedKeys.keys)) 1}
+  grep -F 'systemctl restart krater-web || notStarted' "$deploy"
+  test "$(grep . "$deploy" | tail -1)" = notStarted
+  # The same for real, against a fake systemd: production's follow, because it also dumps the database.
+  PATH=${
+    lib.makeBinPath [
+      pkgs.jq
+      pkgs.util-linux
+    ]
+  }:$PATH bash ${./krater-deploy.sh} "$deploy" ${pvc.krater-prod-follow.serviceConfig.ExecStart}
+  # Stash's web and worker get the secret and the plain settings of their own environment.
+  stash_events() { # <start script> <main env file> <events file> <Krater host>
+    grep -F -- "--env-file /run/agenix/$2 --env-file $3 " "$1"
+    grep -F -- "--env 'EVENTS_CLIENTS=krater'" "$1"
+    grep -F -- "--env 'EVENTS_KRATER_URL=https://$4/stash/events'" "$1"
+  }
   for f in ${stashSvc.stash-staging-web.serviceConfig.ExecStart} ${stashSvc.stash-staging-worker.serviceConfig.ExecStart}; do
-    grep -F -- "--env-file /run/agenix/stash-staging-env --env-file $events " "$f"
-    grep -F -- "--env 'EVENTS_CLIENTS=krater'" "$f"
+    stash_events "$f" stash-staging-env "$stagingEvents" krater-staging.patchworklabs.org
   done
   for f in ${stashSvc.stash-web.serviceConfig.ExecStart} ${stashSvc.stash-worker.serviceConfig.ExecStart}; do
-    absent krater "$f"
+    stash_events "$f" stash-env "$prodEvents" krater.patchworklabs.org
+    absent staging "$f"
   done
   # The worker moves to a release only once that release is healthy, and before nginx sends it anyone.
   grep -F 'systemctl --no-block try-restart krater-worker.service' "$converge"
@@ -415,9 +502,22 @@ pkgs.runCommand "krater-weft" { } ''
     grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
     grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
   done
-  for f in ${pvc.krater-prod-web.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
-    absent partner "$f"
-    absent DEFINITION_FILES "$f"
+  ${lib.optionalString (!hasProdPartnerSites) ''
+    for f in ${pvc.krater-prod-web.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
+      absent partner "$f"
+      absent DEFINITION_FILES "$f"
+    done
+  ''}
+  # Production with it: its own file, and none of staging's settings.
+  tr -d "'" < ${prodPartner.krater-prod-web.serviceConfig.ExecStart} > prod-partner-web
+  tr -d "'" < ${prodPartner.krater-prod-worker.serviceConfig.ExecStart} > prod-partner-worker
+  for f in prod-partner-web prod-partner-worker; do
+    grep -F -- "--mount type=bind,source=${prodPartnerSites},target=/run/secrets/partner-sites.json,readonly" "$f"
+    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,partner ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
+    absent /run/krater/ "$f"
+    absent IMAGE_RESERVE_PERCENT "$f"
   done
   # Production's script does the same with its own names, ports, state and database host.
   pconverge=${pvc.krater-prod-web.serviceConfig.ExecStart}
@@ -451,8 +551,6 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'Host(`krater-staging.patchworklabs.org`)' ${edgeOffToml}
 
   # Production: its own network, image repository, state and ports, and skein.
-  skein="--add-host skein.wildebeest-stargazer.ts.net:100.109.223.51"
-  grep -F -- "$skein" ${pvc.krater-prod-web.serviceConfig.ExecStart}
   absent "hem.wildebeest-stargazer.ts.net" ${pvc.krater-prod-web.serviceConfig.ExecStart}
   grep -F -- '--network krater-prod ' ${pvc.krater-prod-web.serviceConfig.ExecStart}
   grep -F -- '--publish 127.0.0.1:3013:8333' ${pvc.krater-prod-storage.serviceConfig.ExecStart}

@@ -1,4 +1,4 @@
-# warp — Patchwork misc host (pve01 VMID 356, 10.90.3.56, 6 GB)
+# warp — Patchwork misc host (pve01 VMID 356, 10.90.3.56, 2 GB)
 #
 # Low-risk shared things, for example redirects. Not an app host: each app
 # gets its own VM (batting for Quilt, weft for Krater), so an admin of one app
@@ -19,6 +19,9 @@
   patchwork.lanAddress = "10.90.3.56";
   patchwork.banner.role = "misc host";
   patchwork.members = [ "dom" ];
+
+  # 2 GB: zram gives room for a system switch without the OOM killer.
+  zramSwap.enable = true;
 
   # No Docker: the docker group is root, and members (dom) must not be root
   # here. A thing that needs containers goes on its own VM.

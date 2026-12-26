@@ -53,8 +53,8 @@ variable "vms" {
   default = {
     warp = {
       vmid      = 356
-      memory_mb = 6144
-      cores     = 4
+      memory_mb = 2048
+      cores     = 2
       disk_gb   = 40
       ip        = "10.90.3.56"
     }

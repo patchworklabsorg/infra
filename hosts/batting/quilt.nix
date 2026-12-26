@@ -39,8 +39,6 @@
     image = "ghcr.io/patchworklabsorg/quilt:main";
     # The pwlbot PAT in quilt-ghcr-token.age.
     registryUsername = "pwlbot";
-    # 3003 and 3004 are Weave prod and staging. 3006 is Quilt staging.
-    port = 3005;
     environmentFile = config.age.secrets.quilt-env.path;
     registryCredentialsFile = config.age.secrets.quilt-ghcr-token.path;
     # Not secret. The Review and approve button in the Slack message links
@@ -57,8 +55,6 @@
     # `sudo systemctl restart quilt-staging-web`.
     staging = {
       enable = true;
-      image = "ghcr.io/patchworklabsorg/quilt:main";
-      port = 3006;
       environmentFile = config.age.secrets.quilt-staging-env.path;
       # Not secret, so they live here and not in the env file. extraEnv
       # overrides the env file, so nobody can point staging at the live

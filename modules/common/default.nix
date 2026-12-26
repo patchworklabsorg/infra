@@ -133,22 +133,17 @@ in
 
     users.mutableUsers = false;
     users.groups.admins = { };
-    users.users = lib.genAttrs (cfg.admins ++ cfg.members) (
-      name:
-      {
-        isNormalUser = true;
-        shell = pkgs.zsh;
-        openssh.authorizedKeys.keys = keys.${name};
-      }
-      // {
-        extraGroups =
-          lib.optionals (lib.elem name cfg.admins) [
-            "wheel"
-            "admins"
-          ]
-          ++ lib.optional config.virtualisation.docker.enable "docker";
-      }
-    );
+    users.users = lib.genAttrs (cfg.admins ++ cfg.members) (name: {
+      isNormalUser = true;
+      shell = pkgs.zsh;
+      openssh.authorizedKeys.keys = keys.${name};
+      extraGroups =
+        lib.optionals (lib.elem name cfg.admins) [
+          "wheel"
+          "admins"
+        ]
+        ++ lib.optional config.virtualisation.docker.enable "docker";
+    });
     security.sudo.wheelNeedsPassword = false;
     programs.zsh.enable = true;
 

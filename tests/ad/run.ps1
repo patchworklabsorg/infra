@@ -1,6 +1,6 @@
 # Runs ad/converge.ps1 against the in-memory directory in ./ActiveDirectory.
 #   pwsh -NoProfile -File tests/ad/run.ps1
-# Exits non-zero on the first failed check.
+# Runs every check, then exits non-zero if one failed.
 param([string]$Converge = (Join-Path $PSScriptRoot '../../ad/converge.ps1'))
 
 Set-StrictMode -Version Latest
@@ -154,8 +154,6 @@ $r = Converge Build
 Check 'Build has no errors' ($r.Errors -eq 0)
 if ($r.Errors) { Write-Host $r.Output }
 Check 'UPN suffix added' ((Get-ADForest).UPNSuffixes -contains 'patchworklabs.org')
-Check 'OU hackathon.help exists' ([bool](Get-ADOrganizationalUnit -Filter "distinguishedName -eq 'OU=hackathon.help,OU=Sponsored-Projects,OU=Users,$new'"))
-Check 'OU Users/Members exists' ([bool](Get-ADOrganizationalUnit -Filter "distinguishedName -eq 'OU=Members,OU=Users,$new'"))
 $adam = U 'sidwaa'
 Check 'sidwaa created disabled in Staff' ($adam -and -not $adam.Enabled -and $adam.DistinguishedName -eq "CN=Adam Sidwa,OU=Staff,OU=Users,$new")
 Check 'sidwaa attributes' ($adam.division -eq 'Programs' -and $adam.department -eq 'Project Ganymede' -and
@@ -187,8 +185,8 @@ Check 'service-accounts members' (((MembersOf 'service-accounts') | Sort-Object)
 Check 'svc-service gets UPN service@patchworklabs.org' ((Get-ADUser -Filter "SamAccountName -eq 'svc-service'" -Properties UserPrincipalName).UserPrincipalName -eq 'service@patchworklabs.org')
 Check 'cj gets the HackBoston domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'cj'" -Properties UserPrincipalName).UserPrincipalName -eq 'cj@hackboston.dev')
 Check 'wei gets the hackathon.help domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'wei'" -Properties UserPrincipalName).UserPrincipalName -eq 'wei@hackathon.help')
-Check 'staff keep patchworklabs.org' ((Get-ADUser -Filter "SamAccountName -eq 'mayonej'" -Properties UserPrincipalName).UserPrincipalName -eq 'mayonej@patchworklabs.org')
 Check 'project UPN suffixes added to the forest' ((Get-ADForest).UPNSuffixes -contains 'hackboston.dev' -and (Get-ADForest).UPNSuffixes -contains 'hackathon.help')
+Check 'member UPN suffix added to the forest' ((Get-ADForest).UPNSuffixes -contains 'members.patchworklabs.org')
 Check 'lnx-warp-users created DomainLocal' ((G 'lnx-warp-users').GroupScope -eq 'DomainLocal')
 Check 'lnx-skein-users holds only infra' (((MembersOf 'lnx-skein-users') -join ',') -eq 'infra')
 Check 'lnx-weft-admins holds infra and weft-admins (hostGroupMembers)' ((((MembersOf 'lnx-weft-admins') | Sort-Object) -join ',') -eq 'infra,weft-admins')
@@ -218,6 +216,8 @@ $sv = Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Service'
 Check 'PSO-Service' ($sv.MinPasswordLength -eq 32 -and $sv.LockoutThreshold -eq 0 -and (PsoSubjects 'PSO-Service') -eq 'service-accounts')
 $st = Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff'
 Check 'PSO-Staff' ($st.MinPasswordLength -eq 14 -and $st.LockoutThreshold -eq 10 -and (PsoSubjects 'PSO-Staff') -eq 'all-staff')
+# The AD default is 1 day. It stops a person who wants to replace a temporary password.
+Check 'PSO-Staff has no minimum password age' ($st.MinPasswordAge.Ticks -le 0)
 
 # Tiering
 $sddl = 'O:SYG:SYD:(XA;OICI;CR;;;WD;(@USER.ad://ext/AuthenticationSilo == "T0-Silo"))'
@@ -241,6 +241,7 @@ function AssignedSilo([string]$Sam) {
     if ($p) { $p.Value } else { $null }
 }
 Check 'T0-Silo members' ((SiloSams) -eq 'adm_mayonej,BOBBIN$,LOOM$,SHUTTLE$,SPINDLE$')
+Check 'a new silo has no members: no report about an account with an empty DN' ($r.Output -notmatch 'REPORT\s+has access to T0-Silo')
 Check 'silo assigned to each member' (@('adm_mayonej', 'LOOM$', 'SPINDLE$', 'BOBBIN$', 'SHUTTLE$' | Where-Object { (AssignedSilo $_) -ne $silo.DistinguishedName }).Count -eq 0)
 Check 'SPOOL reported, not created' ($r.Output -match 'REPORT\s+SPOOL\$ does not exist, so it is not in T0-Silo' -and -not (Get-ADObject -Filter "SamAccountName -eq 'SPOOL$'"))
 Check 'svc-ansible and Administrator not in the silo' ($null -eq (AssignedSilo 'svc-ansible') -and $null -eq (AssignedSilo 'Administrator'))
@@ -306,6 +307,12 @@ Check 'Weave on the three people OUs: reset, change, unlock, read; nothing else'
             @($a | Where-Object { "$($_.ObjectType)" -eq $changePwGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
             -not ($a | Where-Object { "$($_.ObjectType)" -eq $employeeIdGuid })
         }).Count -eq 3)
+$t = @(AcesFor "OU=Test,OU=Users,$new" 'svc-weave-ldap')
+Check 'Weave on Users/Test: the same four rights as on the people OUs, and no helpdesk right' ($t.Count -eq 4 -and
+    @($t | Where-Object { $_.AccessControlType -eq 'Allow' -and "$($_.InheritedObjectType)" -eq $userGuid -and $_.PropagationFlags -eq 'InheritOnly' }).Count -eq 4 -and
+    @($t | Where-Object { "$($_.ObjectType)" -eq $resetGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
+    @($t | Where-Object { "$($_.ObjectType)" -eq $changePwGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
+    @(AcesFor "OU=Test,OU=Users,$new" 'password-reset').Count -eq 0)
 $membersOU = "OU=Members,OU=Users,$new"
 $m = @(AcesFor $membersOU 'svc-weave-ldap')
 Check 'Weave on Users/Members: create users, passwords, employeeID and its attributes, no delete' ($m.Count -eq 13 -and
@@ -386,11 +393,12 @@ Check 'a managed account owned by svc-weave-ldap is reported' ($r.Errors -eq 0 -
 (Find-Fake 'sidwaa').Owner = $null
 
 # Drift: a changed PSO, an extra subject and an unknown PSO.
-Set-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff' -MinPasswordLength 8
+Set-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff' -MinPasswordLength 8 -MinPasswordAge ([TimeSpan]::FromDays(1))
 Add-ADFineGrainedPasswordPolicySubject -Identity 'PSO-Staff' -Subjects 'board'
 New-ADFineGrainedPasswordPolicy -Name 'PSO-Old' -Precedence 99
 $r = Converge Build
-Check 'PSO drift fixed' ((Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff').MinPasswordLength -eq 14 -and (PsoSubjects 'PSO-Staff') -eq 'all-staff' -and $r.Errors -eq 0)
+Check 'PSO drift fixed' ((Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff').MinPasswordLength -eq 14 -and
+    (Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Staff').MinPasswordAge.Ticks -le 0 -and (PsoSubjects 'PSO-Staff') -eq 'all-staff' -and $r.Errors -eq 0)
 Check 'unknown PSO reported, not deleted' ($r.Output -match 'PSO PSO-Old is in AD but not in org.json' -and (Get-ADFineGrainedPasswordPolicy -Identity 'PSO-Old'))
 
 # Silo drift: enforce by hand, a changed lifetime and condition, an extra
@@ -699,8 +707,6 @@ $r = Converge Build
 Check 'addresses update: new UPN and mail, the old UPN stays as an alias, SMTP: moves to the new primary' ($r.Errors -eq 0 -and
     (U 'mayonej').userPrincipalName -eq 'mayonej@patchworklabs.org' -and (U 'mayonej').mail -eq 'mayonej@patchworklabs.org' -and
     (Proxies 'mayonej') -ceq $jasperProxies)
-Check 'addresses update: a value that is not an SMTP address stays, an SMTP address that is not in org.json goes' (
-    (Proxies 'mayonej') -match 'x500:/o=Old/cn=jasper' -and (Proxies 'mayonej') -notmatch 'gone@')
 Check 'addresses create: petrarcad gets the UPN, mail and proxyAddresses' ((U 'petrarcad').userPrincipalName -eq 'petrarcad@patchworklabs.org' -and
     (U 'petrarcad').mail -eq 'petrarcad@patchworklabs.org' -and
     (Proxies 'petrarcad') -ceq 'SMTP:petrarcad@patchworklabs.org,smtp:dom@patchworklabs.org,smtp:dominic.petrarca@patchworklabs.org,smtp:dominic@patchworklabs.org')

@@ -1,4 +1,3 @@
--- tests/weave-db-roles-log-migration-1.sql
 -- What Weave's migration 20261013140100_create_privileged_attribute_changes
 -- does to the database. The function and trigger SQL is a copy from the
 -- migration, with search_path = pg_catalog and public. table names.

@@ -14,22 +14,7 @@
 # over the tailnet, through the tag:patchwork-selvage grants in
 # jaspermayone/infra tailscale/policy.hujson.
 #
-# Before Selvage runs (README.md, "Selvage on twill", has the full order):
-#   - secrets/restricted-prod-selvage.age (jsp + seam) and
-#     secrets/selvage-env.age (jsp + twill): `bin/new-selvage-secrets`, then
-#     deploy seam so the selvage role there gets its password. skein already
-#     has its password (central-prod-selvage.age).
-#   - secrets/selvage-ghcr-token.age (jsp + twill), while the image package
-#     is private.
-#   - The Slack and Weave values in the env file:
-#     `bin/set-env-secret selvage-env.age SLACK_SIGNING_SECRET ...`. The
-#     units do not start without SLACK_SIGNING_SECRET and SLACK_BOT_TOKEN.
-#   - DNS for selvage.patchworklabs.org, proxied to alastor
-#     (patchworklabsorg/dns).
-#   - For staging: secrets/restricted-staging-selvage.age (jsp + hem) and
-#     secrets/selvage-staging-env.age (jsp + twill), written by
-#     `bin/new-selvage-staging-secrets`, then deploy hem. The staging Slack
-#     app's values go in the staging env file.
+# Setup: README.md, "Selvage on twill" and "Selvage staging".
 #
 # Each secret is declared only when its .age file exists, so twill builds
 # before the secrets are written. Until the env file decrypts on twill, the

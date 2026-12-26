@@ -27,9 +27,9 @@ let
   #   restricted-staging-<app>.age  recipients: jsp, hem
   # The app host that connects needs the same file, so add it as a recipient.
   #
-  # ad-join.age: the svc-lnx-join password only (vault key
-  # vault_ad_join_password_patchwork). Recipients: jsp and every lab host.
-  # modules/ad-join uses it when the file exists.
+  # ad-join.age: the svc-lnx-join password only. Recipients: jsp and
+  # every lab host.
+  # Every host that joins the domain needs the file to build.
   #
   # weave-ldap.age: the svc-weave-ldap password only (ad/README.md, Weave).
   # Recipients: jsp and alastor, the host that runs Weave. To rotate: set a new password in AD, then `agenix -e`.
@@ -154,6 +154,12 @@ in
     weft
   ];
 
+  # Production's, with sites and tokens of its own (../hosts/weft/krater.nix).
+  "krater-partner-sites.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Production's Vast key and project-secrets keys, as for staging. Backups
   # are in 1Password (Patchwork Labs).
   "krater-vast-key.age".publicKeys = [
@@ -218,8 +224,7 @@ in
   # two names, so that the two apps cannot get different values:
   #   EVENTS_KRATER_SECRET=...        (Stash signs; hosts/hank/stash.nix)
   #   KRATER_STASH_EVENTS_SECRET=...  (Krater checks; hosts/weft/krater.nix)
-  # bin/new-stash-krater-events-secret writes it. Production's file does not
-  # exist yet: the README, "Stash events to Krater", has the steps.
+  # bin/new-stash-krater-events-secret writes it.
   "stash-krater-events-staging.age".publicKeys = [
     jsp
     hank
@@ -259,7 +264,7 @@ in
   ];
 
   # Quilt's role password in patchwork_central_restricted (seam). Password
-  # only. alastor does not get this file: the same password is in
+  # only. batting does not get this file: the same password is in
   # quilt-env.age.
   "restricted-prod-quilt.age".publicKeys = [
     jsp
@@ -267,7 +272,7 @@ in
   ];
 
   # Selvage's role password in patchwork_central_restricted (seam). Password
-  # only. bin/new-selvage-secrets writes it. twill does not get this file: the
+  # only. bin/new-selvage-secrets production writes it. twill does not get this file: the
   # same password is in selvage-env.age, so a rotation must change both files.
   "restricted-prod-selvage.age".publicKeys = [
     jsp
@@ -275,7 +280,7 @@ in
   ];
 
   # Selvage (selvage.patchworklabs.org on twill) runtime env.
-  # bin/new-selvage-secrets writes it. Must contain:
+  # bin/new-selvage-secrets production writes it. Must contain:
   #   CENTRAL_DATABASE_URL=postgres://selvage:<password>@skein.wildebeest-stargazer.ts.net:5432/patchwork_central?sslmode=disable
   #     (<password> is the value in central-prod-selvage.age)
   #   RESTRICTED_DATABASE_URL=postgres://selvage:<password>@seam.wildebeest-stargazer.ts.net:5432/patchwork_central_restricted?sslmode=disable
@@ -301,7 +306,7 @@ in
   ];
 
   # Selvage staging (selvage-staging.patchworklabs.org on twill,
-  # RAILS_ENV=staging) runtime env. bin/new-selvage-staging-secrets writes it.
+  # RAILS_ENV=staging) runtime env. bin/new-selvage-secrets staging writes it.
   # Same keys as selvage-env.age, with staging values:
   #   CENTRAL_DATABASE_URL=postgres://selvage:<password>@hem.wildebeest-stargazer.ts.net:5432/patchwork_central?sslmode=disable
   #     (<password> is the value in central-staging-selvage.age)
@@ -320,7 +325,7 @@ in
 
   # Quilt's role password in patchwork_central_restricted on hem:5433 (the
   # restricted staging cluster). Password only. hem decrypts it into the
-  # restricted-staging container (hosts/hem/configuration.nix). alastor does
+  # restricted-staging container (hosts/hem/configuration.nix). batting does
   # not get this file: the same password is in quilt-staging-env.age, so a
   # rotation must change both files.
   "restricted-staging-quilt.age".publicKeys = [
@@ -329,7 +334,7 @@ in
   ];
 
   # Selvage's role password in patchwork_central_restricted on hem:5433.
-  # Password only. bin/new-selvage-staging-secrets writes it. hem decrypts it
+  # Password only. bin/new-selvage-secrets staging writes it. hem decrypts it
   # into the restricted-staging container. twill does not get this file: the
   # same password is in selvage-staging-env.age, so a rotation must change
   # both files.

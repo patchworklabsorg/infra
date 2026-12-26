@@ -76,9 +76,10 @@ function Get-FakeADState {
     # Deep enough copy to compare before and after a -WhatIf run.
     ($script:objects | ForEach-Object {
         $o = $_
-        '{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $o.DN, $o.Class, $o.Enabled, $o.Scope, $o.Protected,
+        '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $o.DN, $o.Class, $o.Enabled, $o.Scope, $o.Protected,
             (($o.Attrs.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';'),
-            (($o.Members | Sort-Object | ForEach-Object { if ($o.Ttl.ContainsKey($_)) { "$_<TTL>" } else { "$_" } }) -join ';')
+            (($o.Members | Sort-Object | ForEach-Object { if ($o.Ttl.ContainsKey($_)) { "$_<TTL>" } else { "$_" } }) -join ';'),
+            $o.Sam, $o.Description
     }) + ($script:objects | Where-Object { $_.Acl.Count } | ForEach-Object { "ACL $($_.DN)|$(($_.Acl | ForEach-Object { Format-FakeAce $_ }) -join ';')" }) + ($script:upnSuffixes -join ';') + (Format-FakePolicy $script:defaultPolicy) + ($script:psos | ForEach-Object {
         "PSO $($_.Name)|$($_.Precedence)|$($_.Description)|$(Format-FakePolicy $_.Policy)|$(($_.Subjects | Sort-Object) -join ';')"
     }) -join "`n"

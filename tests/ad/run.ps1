@@ -1,6 +1,6 @@
 # Runs ad/converge.ps1 against the in-memory directory in ./ActiveDirectory.
 #   pwsh -NoProfile -File tests/ad/run.ps1
-# Exits non-zero on the first failed check.
+# Runs every check, then exits non-zero if one failed.
 param([string]$Converge = (Join-Path $PSScriptRoot '../../ad/converge.ps1'))
 
 Set-StrictMode -Version Latest

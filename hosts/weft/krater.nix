@@ -325,6 +325,10 @@ in
       # Krater stores an image only while the store stays under 30% (45 GB),
       # so images can't use up the volumes of the compute bucket.
       KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "70";
+      # Teams may upload their own SIF files, which nobody scans (Krater's
+      # docs/compute/sif-uploads.md, "Without scans"). Only a project that an
+      # admin allows it, and only on providers that run SIFs, in the sandbox.
+      KRATER_COMPUTE_SIF_UPLOADS_UNSCANNED = "true";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL names hem by its tailnet name

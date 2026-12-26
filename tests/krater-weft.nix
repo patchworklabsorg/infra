@@ -131,7 +131,10 @@ let
       && lib.elem "f /var/lib/krater/nginx-upstream.conf 0644 root root - server 127.0.0.1:3010;" on.systemd.tmpfiles.rules
       # A release that fails leaves the old one serving; the worker comes back without it.
       && !(lib.elem "krater-web.service" svc.krater-worker.requires)
-      && lib.elem "krater-web.service" svc.krater-worker.wants
+      && !(lib.elem "krater-web.service" svc.krater-worker.wants)
+      && lib.elem "krater-web.service" svc.krater-worker.after
+      && lib.elem "multi-user.target" svc.krater-worker.wantedBy
+      && lib.elem "multi-user.target" svc.krater-web.wantedBy
       # With partOf, a deploy would stop the worker before the new release even starts.
       && !(lib.elem "krater-web.service" svc.krater-worker.partOf)
       && svc.krater-worker.serviceConfig.TimeoutStopSec == 150;
@@ -146,7 +149,10 @@ let
       && pvc.krater-prod-web.serviceConfig.RemainAfterExit
       && lib.elem "f /var/lib/krater-prod/nginx-upstream.conf 0644 root root - server 127.0.0.1:3012;" prod.systemd.tmpfiles.rules
       && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires)
-      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants)
+      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.after
+      && lib.elem "multi-user.target" pvc.krater-prod-worker.wantedBy
+      && lib.elem "multi-user.target" pvc.krater-prod-web.wantedBy
       && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.partOf)
       && pvc.krater-prod-worker.serviceConfig.TimeoutStopSec == 150;
     "storage vhost" =

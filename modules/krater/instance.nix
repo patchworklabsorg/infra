@@ -1136,7 +1136,6 @@ in
                   fi
                   ${writeAppEnv}
                   ${writeWebEnv}
-                  echo "$image" > ${envDir}/image
 
                   # Check the settings first, so a wrong or missing value in the env file fails the
                   # unit at once with Krater's message, not after a long wait for the database.
@@ -1176,6 +1175,8 @@ in
                       elif [ "$s" = 0 ]; then alembic upgrade head || exit 1
                       else exit "$s"; fi
                       python -m krater.storage.ensure_bucket' sh ${dbIsNewer}
+                  # Last: the worker starts on this image, and needs the migrated schema.
+                  echo "$image" > ${envDir}/image
                 '')
               ];
               start = ''
@@ -1203,9 +1204,10 @@ in
           # the minute's compute scheduler pass never waits behind the slow price-history run.
           after = [ "${prefix}-web.service" ];
           # Blue/green: a release that fails to start leaves the old one serving, and the worker must
-          # come back (on the old image) rather than wait for a web unit that failed.
+          # come back (on the old image) rather than wait for a web unit that failed. Not even `wants`: it
+          # would start the web unit with each start of the worker, and `after` would wait for its result. At
+          # boot multi-user.target starts both, in the order of `after`.
           needs = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
-          wants = lib.optional cfg.blueGreen.enable "${prefix}-web.service";
           preStart = [ writeWorkerEnv ];
           # Blue/green: time for a scheduler pass or a price check to finish before the worker stops.
           stopTimeout = if cfg.blueGreen.enable then 120 else null;

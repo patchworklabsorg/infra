@@ -501,9 +501,9 @@ Before the merge:
 
 Then:
 
-8. Update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute. First compare `/var/lib/weave/image-ref` with `/var/lib/weave-staging/image-ref`: production must not run an older Weave than the one that was tested.
+8. Check that production Weave (`/var/lib/weave/image-ref` on alastor) is commit `3fcf709` or newer. It ran that commit on 2026-12-26, after the staging tests. In the weave repo, `git merge-base --is-ancestor 3fcf709 <production commit>` must succeed. If it fails, deploy Weave to production first. Then update `patchwork-infra` in `jaspermayone/infra` and deploy alastor. `weave-web` and `weave-worker` restart, so Weave is down for about a minute.
 9. On alastor: `sudo rm -r /run/weave-staging-ad`. It holds the old password. A reboot removes it too.
-10. On alastor: `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`. This checks the settings only. It does not connect to a DC. When it ends, run the same command in `weave-staging-web`. It must show `enabled: false`. If it does not, `weave-staging-env.age` or the staging Rails credentials still turn AD on, and password sign-in on staging fails: remove the setting there.
+10. On alastor: `docker exec weave-web bin/rails active_directory:doctor`. It must show `enabled: true` and `usable: true`. This checks the settings only. It does not connect to a DC. When it ends, run the same command in `weave-staging-web`. It must show `enabled: false`. If it does not, `weave-staging-env.age` or the staging Rails credentials still turn AD on, and password sign-in on staging fails. Remove the setting there, deploy, run `sudo systemctl restart weave-staging-web`, and check again.
 11. Show the AD account of one person. This changes nothing. It is also the first real test of the network, the certificate and the service account.
 
    ```sh
@@ -519,7 +519,7 @@ Then:
 
 12. Link that person: the same command with `-e CONFIRM=1`.
 13. That person signs in with an email link or a passkey, opens `/password` in the next 15 minutes, and sets a password under "Forgot your password?".
-14. On loom, read `PasswordLastSet` and `Enabled` of the account. `PasswordLastSet` must have the time of step 13. If it is empty, run `Set-ADUser <sam> -ChangePasswordAtLogon $false`. If the account is disabled, run `Enable-ADAccount <sam>`. Do this before they sign in with the password: Weave shows "Invalid email or password" for a disabled account. Then they sign out, and sign in with the new password.
+14. Continue only if Weave showed "Your password was changed" in step 13. On loom, read `PasswordLastSet` and `Enabled` of the account. `PasswordLastSet` must have the time of step 13. If it has an older time, do step 13 again. If it is empty, run `Set-ADUser <sam> -ChangePasswordAtLogon $false`. If the account is disabled, run `Enable-ADAccount <sam>`. Do this before they sign in with the password: Weave shows "Invalid email or password" for a disabled account. Then they sign out, and sign in with the new password.
 15. Link the other admins in the same way, one at a time. Do steps 13, 14 and 16 also for a person whom Weave links by itself.
 16. Check the sync. Wait 5 minutes, then that person signs in at `https://myaccount.microsoft.com` with the new password. A password that must change at the next logon does not sync.
 
@@ -527,23 +527,24 @@ An account with `adminCount=1` cannot use "Forgot your password?" (see "What Wea
 
 ### Change the svc-weave-ldap password when production uses AD
 
-Password sign-in stops for each admin and each linked person from step 2 until the deploy ends. Email links and passkeys work.
+Password sign-in stops for each admin and each linked person from step 3 until the deploy ends. Email links and passkeys work.
 
 1. Tell the Weave admins. Make sure that you can deploy alastor at once.
-2. Set the new password in AD, and store it with agenix (steps 2 to 4 of "Start Weave on AD", without `Enable-ADAccount`).
-3. Merge the new `weave-ldap.age`, update `patchwork-infra` in `jaspermayone/infra`, and deploy alastor. Weave reads the file at each bind, so it needs no restart.
-4. Sign in to Weave with an AD password.
+2. Make the new password and store it with agenix (steps 2 and 4 of "Start Weave on AD"). Open the pull request with the new `weave-ldap.age`, and wait until its checks pass. Do not merge it yet.
+3. Set the password in AD (step 3 of "Start Weave on AD"). `Enable-ADAccount` is necessary only if the account is disabled.
+4. Merge the pull request, update `patchwork-infra` in `jaspermayone/infra`, and deploy alastor. Weave reads the file at each bind, so it needs no restart.
+5. Sign in to Weave with an AD password.
 
 ### Roll back AD in production Weave
 
-If the reason is a security fault in Weave or alastor, first run `Disable-ADAccount svc-weave-ldap` on loom. Password sign-in then stops for each admin and each linked person until the roll-back is deployed, so use a passkey or an email link. The roll-back leaves the password on alastor. Set a new one before AD is on again.
+If the reason is a security fault in Weave or alastor, first run `Disable-ADAccount svc-weave-ldap` on loom. Password sign-in then stops for each admin and each linked person, so use a passkey or an email link. After the roll-back it works again only for admins who are not linked (see the table below). The roll-back leaves the password on alastor. Before AD is on again, set a new one and run `Enable-ADAccount svc-weave-ldap`.
 
 When both DCs are down, a roll-back is not necessary. Only password sign-in stops, also for admins who are not linked. Email links and passkeys work.
 
 1. Set `AD_ENABLED` to `"false"` in `hosts/alastor/weave.nix`, and keep the rest of the block. In the same commit, change `AD_ENABLED=true` to `AD_ENABLED=false` in `tests/weave-alastor.nix`, or the check fails.
 2. Merge it, update `patchwork-infra` in `jaspermayone/infra`, merge that too, and deploy alastor.
 
-The previous NixOS generation is a stopgap only. It stays until the next deploy, and that deploy turns AD on again unless step 2 is done. The previous generation also turns AD on again on staging and mounts the password there. That password is the old one, which no longer works after the rotation.
+An earlier NixOS generation is a stopgap only. Choose one from before step 8 of the rollout, because later ones have AD on. It stays until the next deploy, and that deploy turns AD on again unless step 2 is done. A generation from before step 8 also turns AD on again on staging and mounts the password there. That password is the old one, which no longer works after the rotation.
 
 The link replaced the local Weave password of each linked person with a random value. The roll-back does not bring the old password back:
 

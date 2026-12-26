@@ -121,6 +121,8 @@ This person logs in as `examples@patchworklabs.org`. See "Usernames" for the nam
 
 `weaveId` is the public id of the person in Weave (the `PWL...` id on the Weave admin page). It is the OIDC `sub`. Build writes it to `employeeID`. Copy the id from Weave. Do not make one up. If the person has no Weave account yet, leave out `weaveId`. Build then reports `<sam> has no weaveId` on each run. `nix flake check` refuses an id that is not `PWL`, one digit and nine upper-case hex digits, and the same id on two people.
 
+Ask a new staff or board person to add an authenticator app in Weave (`/profile/two_factor`). It is not required for the staff role. Without it, anybody who can open their mailbox can reset the AD password in Weave, and with it the Microsoft 365 password.
+
 Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group. Build does not manage `aliases` for a disabled account: the addresses stay in AD until a person removes them.
 
 ## Email addresses

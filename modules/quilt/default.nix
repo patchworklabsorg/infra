@@ -34,15 +34,9 @@
 # Each start pulls the ref again, so `systemctl restart quilt-web` deploys the
 # newest `main`.
 #
-# Traefik routing (`traefik.*` options) is a fragment in
-# /etc/traefik/conf.d/quilt.toml. The host's Traefik must use the file
-# provider on that directory and define the cert resolver and middlewares the
-# routers name. jaspermayone/infra's modules/traefik does both.
-#
 # Staging (optional, `staging.enable`) is a second, separate instance from the
 # same `mkInstance` function below: units and containers quilt-staging-web and
-# quilt-staging-worker, its own port, image, env file and extraEnv, router
-# `quilt-staging` in the same Traefik fragment. It runs with
+# quilt-staging-worker, its own port, image, env file and extraEnv. It runs with
 # RAILS_ENV=staging. In that environment Quilt requires the Mercury sandbox
 # URL and refuses the live one, so staging cannot move real money. Its
 # database is patchwork_central_restricted on hem:5433 (the restricted staging
@@ -249,45 +243,11 @@ in
       '';
     };
 
-    traefik = {
-      enable = lib.mkEnableOption ''
-        a Traefik file-provider fragment (/etc/traefik/conf.d/quilt.toml) that
-        routes `hosts` to the web server
-      '';
-
-      hosts = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "quilt.patchworklabs.org" ];
-        description = "Hostnames routed to the web server (router `quilt`).";
-      };
-
-      certResolver = lib.mkOption {
-        type = lib.types.str;
-        default = "cloudflare";
-        description = "Name of a cert resolver defined in the host's Traefik static config.";
-      };
-
-      middlewares = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "hsts" ];
-        description = "Middlewares, by name, defined elsewhere in the same file provider.";
-      };
-    };
-
     staging = {
       enable = lib.mkEnableOption ''
         a Quilt staging instance (quilt-staging-web and quilt-staging-worker,
         RAILS_ENV=staging, own port, image and env file) alongside production
       '';
-
-      hosts = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "quilt-staging.patchworklabs.org" ];
-        description = ''
-          Hostnames routed to the staging web server (router
-          `quilt-staging`). Used only when `traefik.enable` is set.
-        '';
-      };
 
       port = lib.mkOption {
         type = lib.types.port;
@@ -358,41 +318,6 @@ in
           extraEnv
           ;
       }))
-
-      # ── Traefik ───────────────────────────────────────────────────────────────
-      # Router and service `quilt` for production, `quilt-staging` for staging.
-      (lib.mkIf cfg.traefik.enable {
-        environment.etc."traefik/conf.d/quilt.toml".source =
-          let
-            router = hosts: service: {
-              rule = lib.concatMapStringsSep " || " (h: "Host(`${h}`)") hosts;
-              entryPoints = [ "websecure" ];
-              tls.certResolver = cfg.traefik.certResolver;
-              inherit (cfg.traefik) middlewares;
-              inherit service;
-            };
-            backend = port: {
-              loadBalancer.servers = [ { url = "http://127.0.0.1:${toString port}"; } ];
-            };
-            withStaging = cfg.staging.enable && cfg.staging.hosts != [ ];
-          in
-          (pkgs.formats.toml { }).generate "quilt.toml" {
-            http = {
-              routers = {
-                quilt = router cfg.traefik.hosts "quilt";
-              }
-              // lib.optionalAttrs withStaging {
-                quilt-staging = router cfg.staging.hosts "quilt-staging";
-              };
-              services = {
-                quilt = backend cfg.port;
-              }
-              // lib.optionalAttrs withStaging {
-                quilt-staging = backend cfg.staging.port;
-              };
-            };
-          };
-      })
     ]
   );
 }

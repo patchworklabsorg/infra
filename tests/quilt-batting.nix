@@ -1,7 +1,5 @@
 # Evaluates hosts/batting/quilt.nix on a minimal host and checks the
-# production and staging units. The routes are nginx on batting and
-# edge-alastor on alastor, so there is no Traefik fragment here. No VM: the
-# containers need ghcr, seam and hem.
+# production and staging units. No VM: the containers need ghcr, seam and hem.
 #   nix build .#checks.<system>.quilt-batting
 {
   pkgs,
@@ -69,8 +67,6 @@ pkgs.runCommand "quilt-batting" { } ''
     fi
   }
 
-  # No Traefik on batting.
-  test ${lib.boolToString (host.environment.etc ? "traefik/conf.d/quilt.toml")} = false
   grep -F -- '-b 127.0.0.1 -p 3005' ${host.systemd.services.quilt-web.serviceConfig.ExecStart}
   grep -F 'good_job start' ${host.systemd.services.quilt-worker.serviceConfig.ExecStart}
 

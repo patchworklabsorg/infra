@@ -247,7 +247,7 @@ To rotate a secret, delete its `.age` file, run the script again, and merge. han
 
 | Item | Value |
 |---|---|
-| URL | `https://quilt.patchworklabs.org` (Traefik router `quilt`, option `traefik.hosts`) |
+| URL | `https://quilt.patchworklabs.org` |
 | Units | `quilt-web` (`./bin/rails server` on `127.0.0.1:3005`, migrates on start) and `quilt-worker` (`bundle exec good_job start`) |
 | Image | `ghcr.io/patchworklabsorg/quilt:main` (option `image`). Pin it to `:<sha>` for a known build. |
 | Database | `patchwork_central_restricted` on seam, role and schema `quilt`, over the tailnet |

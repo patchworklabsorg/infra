@@ -85,6 +85,13 @@ class VaultSet(unittest.TestCase):
         out, error = self.run_set(tagged, ["b"], "new")
         self.assertEqual((out, error), ("a: !unsafe '{{ x }}'\nb: \"new\"\nc: !unsafe [1, 2]\n", None))
 
+    def test_does_not_replace_an_unsafe_value(self):
+        plain = "key: !unsafe '{{ s3cret }}'\n"
+        out, error = self.run_set(plain, ["key"], "new")
+        self.assertEqual(out, plain)
+        self.assertIn("!unsafe", error)
+        self.assertNotIn("s3cret", error)
+
     def test_writes_nothing_when_the_result_is_not_the_wanted_vault(self):
         # A comment at column 0 inside the block hides the lines after it.
         plain = "key:\n  a: s3cret\n# note\n  b: s3cret\n"

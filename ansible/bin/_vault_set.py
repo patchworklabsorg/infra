@@ -40,10 +40,15 @@ def replace_key(plain, key, line):
 def check_vault(old, new, key, value):
     """Stop unless `new` is `old` with only `key` changed. Never prints YAML errors: they quote the vault."""
     try:
-        want = {**(yaml.load(old, VaultLoader) or {}), key: value}
+        had = yaml.load(old, VaultLoader) or {}
+        unsafe = isinstance(had.get(key), tuple) and had[key][0] == "unsafe"
+        want = {**had, key: value}
         ok = yaml.load(new, VaultLoader) == want
-    except (yaml.YAMLError, TypeError):
-        ok = False
+    except (yaml.YAMLError, TypeError, AttributeError):
+        ok = unsafe = False
+    if unsafe:
+        sys.exit(f"vault-set: {key} is tagged !unsafe and the new value would lose the tag, nothing written. "
+                 "Edit it with ansible-vault edit.")
     if not ok:
         sys.exit(f"vault-set: setting {key} would damage the vault, nothing written. Edit it with ansible-vault edit.")
 

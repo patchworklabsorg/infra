@@ -20,6 +20,7 @@
     { "path": "Users/Sponsored-Projects/hackathon.help", "description": "hackathon.help", "upnSuffix": "hackathon.help" },
     { "path": "Users/Members", "description": "Community members. Weave (svc-weave-ldap) creates and changes these; converge.ps1 does not.", "managed": false,
       "owner": "svc-weave-ldap" },
+    { "path": "Users/Test", "description": "Temporary test accounts. Not synced to Microsoft 365. Delete each account after its test." },
     { "path": "Service-Accounts", "description": "Non-human accounts for integrations" },
     { "path": "Disabled", "description": "Suspended users, all access off (Workspace: Purgatory)" },
     { "path": "Admin-Accounts", "description": "Admin accounts, separate from daily accounts. Only Domain Admins has rights here." },
@@ -176,6 +177,7 @@
       { "group": "server-computer-admin", "rights": "computer-admin", "ous": ["Servers", "Computers"] },
       { "principal": "svc-weave-ldap", "rights": "weave-password",
         "ous": ["Users/Staff", "Users/Board-Only", "Users/Sponsored-Projects"] },
+      { "principal": "svc-weave-ldap", "rights": "weave-password", "ous": ["Users/Test"] },
       { "principal": "svc-weave-ldap", "rights": "weave-members", "ous": ["Users/Members"] }
     ],
     "deny": [

@@ -306,6 +306,11 @@ Check 'Weave on the three people OUs: reset, change, unlock, read; nothing else'
             @($a | Where-Object { "$($_.ObjectType)" -eq $changePwGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
             -not ($a | Where-Object { "$($_.ObjectType)" -eq $employeeIdGuid })
         }).Count -eq 3)
+$t = @(AcesFor "OU=Test,OU=Users,$new" 'svc-weave-ldap')
+Check 'Weave on Users/Test: the same four rights as on the people OUs, and no helpdesk right' ($t.Count -eq 4 -and
+    @($t | Where-Object { $_.AccessControlType -eq 'Allow' -and "$($_.InheritedObjectType)" -eq $userGuid -and $_.PropagationFlags -eq 'InheritOnly' }).Count -eq 4 -and
+    @($t | Where-Object { "$($_.ObjectType)" -eq $resetGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
+    @(AcesFor "OU=Test,OU=Users,$new" 'password-reset').Count -eq 0)
 $membersOU = "OU=Members,OU=Users,$new"
 $m = @(AcesFor $membersOU 'svc-weave-ldap')
 Check 'Weave on Users/Members: create users, passwords, employeeID and its attributes, no delete' ($m.Count -eq 13 -and

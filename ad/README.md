@@ -50,6 +50,7 @@ These accounts existed before `org.json`. They keep their sAMAccountNames:
 | `Users/Staff`, `Users/Board-Only` | Staff, and directors with no operational role |
 | `Users/Sponsored-Projects/<project>` | Organizers of a fiscally sponsored project |
 | `Users/Members` | Community members (Weave) |
+| `Users/Test` | Temporary test accounts. See "Test accounts". |
 | `Service-Accounts`, `Disabled` | Non-human accounts, suspended accounts |
 | `Admin-Accounts/Tier0`, `Tier1`, `Tier2` | Admin accounts by tier. `adm_mayonej` and `svc-ansible` are in `Tier0`. `Tier1` and `Tier2` are empty. |
 | `Groups/Roles`, `Groups/Resources` | Global role groups, domain local resource groups |
@@ -89,18 +90,31 @@ The old tree is `OU=Patchwork-Objects`. Do these steps in order, with `-WhatIf` 
 6. Check: SSH to a lab host as an AD user, sudo, VPN login through shuttle, GPOs on bobbin and shuttle (`gpresult /r`).
 7. `.\converge.ps1 -Phase Prune`. It deletes the old OUs. It refuses while any object is still in them.
 
+## Usernames
+
+Each person gets a username made of the last name and the first letter of the first name, in lower case. If the name is taken, add a number, from 1 up: the first free one. Jasper Mayone is `mayonej`. If Jade Mayone joins later, Jade is `mayonej1`, and the next one is `mayonej2`.
+
+- The username is the sAMAccountName and also the part of the UPN before the @.
+- The rule is the same for staff, directors and the members that Weave creates.
+- A name is taken when any user, group or computer in the domain has it as sAMAccountName, in any OU, also `Disabled`. It is also taken when an account has it as a UPN name or an address (`mail`, `proxyAddresses`), when a Workspace group has it as an address, or when `org.json` uses it.
+- Do not give the username of a former person to another person. Old files, logs and mail belong to that name.
+- A username does not change when a person with the same name leaves, or when a member becomes staff.
+- Use only `a-z` and `0-9`. Leave out spaces, hyphens, apostrophes and accents. A sAMAccountName has a limit of 20 characters, so shorten the last name if necessary. Keep the first letter and the number.
+- Admin accounts are `adm_<username>`, service accounts are `svc-<name>` and test accounts are `test-<purpose>`.
+- Accounts that are older than this rule keep their names (`cj`, `daniel`, `logan`, `wei`).
+
 ## Add a person
 
 Add an entry to `users` in `org.json`, and add the person to their role groups:
 
 ```json
-{ "sam": "examples", "upn": "sam", "kind": "person", "ou": "Users/Staff",
+{ "sam": "examples", "kind": "person", "ou": "Users/Staff",
   "givenName": "Sam", "surname": "Example",
   "division": "Programs", "department": "Project Ganymede",
   "title": "Volunteer", "manager": "sidwaa", "weaveId": "PWL5A1B2C3D4" }
 ```
 
-This person logs in as `sam@patchworklabs.org`. Leave out `upn` when it is the same as `sam`. For a person who gets Microsoft 365 mail, use the last name and the first initial, and add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`.
+This person logs in as `examples@patchworklabs.org`. See "Usernames" for the name. Leave out `upn`, because it is the same as `sam`. For a person who gets Microsoft 365 mail, add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`.
 
 `weaveId` is the public id of the person in Weave (the `PWL...` id on the Weave admin page). It is the OIDC `sub`. Build writes it to `employeeID`. Copy the id from Weave. Do not make one up. If the person has no Weave account yet, leave out `weaveId`. Build then reports `<sam> has no weaveId` on each run. `nix flake check` refuses an id that is not `PWL`, one digit and nine upper-case hex digits, and the same id on two people.
 
@@ -235,7 +249,7 @@ The `delegation` block in `org.json` holds the rights. Build makes AD match it.
 | `tier1-admins` | `password-reset` | same as above | same as above | same as above |
 | `tier1-admins` | `server-computer-admin` | `Servers`, `Computers` and their child OUs | Create and delete computer objects. Full control of computer objects (reset password, DNS host name, SPN and the rest) | `Admin-Accounts` (all tiers), `Service-Accounts`, `Servers/Tier0` |
 | `svc-lnx-join` (not a group) | none (`ansible/ad.yml -t join-delegation` sets its rights) | `Servers`, `Computers` | Join computers | `Servers/Tier0` |
-| `svc-weave-ldap` (not a group) | none (`"principal"` in `delegation.grants`) | `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects` and their child OUs | On user objects: reset password, change password, write `lockoutTime` (unlock, because a reset does not unlock), read all. No other attribute writes. | `Admin-Accounts` (all tiers), `Service-Accounts`, `Servers/Tier0`, `Disabled` |
+| `svc-weave-ldap` (not a group) | none (`"principal"` in `delegation.grants`) | `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects` and their child OUs, and `Users/Test` | On user objects: reset password, change password, write `lockoutTime` (unlock, because a reset does not unlock), read all. No other attribute writes. | `Admin-Accounts` (all tiers), `Service-Accounts`, `Servers/Tier0`, `Disabled` |
 | `svc-weave-ldap` (not a group) | none | `Users/Members` | Create user objects. On user objects: reset password, change password, write `pwdLastSet`, `lockoutTime`, `userAccountControl`, `employeeID`, `givenName`, `sn`, `displayName`, `mail`, `userPrincipalName`, read all. No delete. | same as above |
 
 ```mermaid
@@ -269,6 +283,18 @@ Rules:
 - `BOBBIN`, `SHUTTLE`: `Servers` to `Servers/Tier0`.
 
 Each move is one `Move to ... (a child OU of its OU)` line. Any other difference (up, or to another branch) stays a REPORT for Migrate.
+
+## Test accounts
+
+Make each temporary account, such as the one for the Weave staging tests, in `Users/Test`. Do not use a people OU or `Users/Members`.
+
+- An admin makes, changes and deletes these accounts by hand. They are not in `org.json`, and Build does not touch them.
+- Name the account `test-<purpose>`, and write the owner and the end date in its description.
+- Use only a staging Weave id (`SPWL...`) as `employeeID`. Production Weave looks for `PWL...` ids, so it does not find the account.
+- Do not add the account to a group. It then has no access to a host or an app, and it gets the default password policy.
+- Do not add this OU to the scope of Entra Cloud Sync.
+- `svc-weave-ldap` has the same rights here as on the people OUs. `password-reset` has none.
+- Delete the account when the test ends.
 
 ## Add a sponsored project
 
@@ -402,9 +428,9 @@ A key that is absent is not managed: Build does not clear an `employeeID` that i
 
 ### What Weave must do
 
-- Find the account by `employeeID`. Accept a bind only for an account in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects` or `Users/Members`.
+- Find the account by `employeeID`. Accept a bind only for an account in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects`, `Users/Members` or `Users/Test`.
 - Limit wrong passwords per account below the AD lockout (`PSO-Staff`: 10 in 15 minutes; default policy: 10 in 15 minutes). Read `badPwdCount` before the bind and stop near the limit. Otherwise anybody on the internet can lock a person out of AD (VPN, sudo, every AD sign-in) through the Weave login page.
-- Give each member a sAMAccountName with a prefix that `org.json` never uses, for example `m-`. Build refuses a takeover by name anyway, but a prefix stops the clash before it starts.
+- Give each member a username by the rule in "Usernames". Look for a free name in the whole domain, not only in `Users/Members`. If AD refuses the name because another account got it first, try the next number. An entry in `org.json` that uses the name of a member is a mistake: Build reports it and does not take over the account.
 - Disable a member. Do not delete one: `svc-weave-ldap` has no delete right.
 - `ganymede-users` has `"manageMembers": false`, but `svc-weave-ldap` has no right on it. An admin manages its members by hand until a later change gives Weave that right.
 

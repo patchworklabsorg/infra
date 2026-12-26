@@ -155,8 +155,7 @@ in
     weft
   ];
 
-  # Production's, with sites and tokens of its own. The file does not exist yet:
-  # ../hosts/weft/krater.nix says how to make it, and what must come first.
+  # Production's, with sites and tokens of its own (../hosts/weft/krater.nix).
   "krater-partner-sites.age".publicKeys = [
     jsp
     weft
@@ -267,7 +266,7 @@ in
   ];
 
   # Quilt's role password in patchwork_central_restricted (seam). Password
-  # only. alastor does not get this file: the same password is in
+  # only. batting does not get this file: the same password is in
   # quilt-env.age.
   "restricted-prod-quilt.age".publicKeys = [
     jsp
@@ -328,7 +327,7 @@ in
 
   # Quilt's role password in patchwork_central_restricted on hem:5433 (the
   # restricted staging cluster). Password only. hem decrypts it into the
-  # restricted-staging container (hosts/hem/configuration.nix). alastor does
+  # restricted-staging container (hosts/hem/configuration.nix). batting does
   # not get this file: the same password is in quilt-staging-env.age, so a
   # rotation must change both files.
   "restricted-staging-quilt.age".publicKeys = [

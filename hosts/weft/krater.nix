@@ -18,20 +18,10 @@
 # weft has no MagicDNS, so `extraHosts` gives the containers hem's tailnet
 # address.
 #
-# Before Krater staging runs (Krater stays off until the env file and the
-# Weave client id both exist, so weft builds and deploys without them).
-# Deploy once with the id empty, and run `systemctl start krater-build` by
-# hand: the first build takes minutes. Then set the id and deploy again:
-#   - secrets/krater-staging-env.age (jsp + weft) and
-#     secrets/central-staging-krater.age (jsp + hem): run
-#     `bin/new-krater-secrets staging`, then deploy hem so the krater role
-#     gets its password
-#   - Krater's app in Weave staging; fill in `weaveClientId` below, and the
-#     client secret and the Slack values in krater-staging-env.age. The Slack
-#     values must come from a separate Slack app in a test workspace, never
-#     from the real Patchwork workspace.
-#   - DNS for the two hostnames below, proxied to alastor (patchworklabsorg/dns)
-# The full checklist is in Krater's docs/dev/production.md.
+# Staging's Slack values come from a separate Slack app in a test workspace,
+# never from the real Patchwork workspace. The deploy order for an instance
+# is in README.md, "Krater on weft"; Krater's own checklist is in its
+# docs/dev/production.md.
 #
 # Krater Compute is on in staging with its own Vast key in
 # secrets/krater-staging-vast-key.age (Krater's docs/compute/README.md). To
@@ -72,25 +62,9 @@
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 # Back it up with the other agenix secrets: losing it loses every stored
 # project secret.
-# Production (patchwork.services.krater-production, names krater-prod-*,
-# ports 3012/3013, the `krater` schema in patchwork_central on skein, Weave
-# production). Turn on production:
-#   1. Krater's app in Weave production exists, and its client id is in
-#      `productionWeaveClientId` below. Fill in the empty keys of
-#      secrets/krater-env.age (`cd secrets && agenix -e krater-env.age`):
-#      KRATER_WEAVE_CLIENT_SECRET, and KRATER_SLACK_BOT_TOKEN and
-#      KRATER_SLACK_SIGNING_SECRET from the real Patchwork Slack app. The file
-#      exists already (bin/new-krater-secrets production), so the build does
-#      not check these: Krater's settings check fails the unit if one is empty.
-#   2. jaspermayone/infra tailscale/policy.hujson: give tag:patchwork-krater
-#      pw-skein:5432 again (the grant and the test lines are in #32's body).
-#   3. Set `enable = true` in ./krater-production.nix. That also puts krater
-#      in `apps` for skein (../central-db-schema.nix) and adds the alastor
-#      routes (../alastor/edge.nix).
-#   4. Deploy skein (the role gets the password in central-prod-krater.age),
-#      then weft once, then `systemctl start krater-prod-build` by hand.
-#   5. DNS: krater and krater-storage, proxied to alastor (patchworklabsorg/dns).
-#   6. Bump patchwork-infra in jaspermayone/infra and deploy alastor.
+#
+# Production is patchwork.services.krater-production: names krater-prod-*, ports
+# 3012/3013, the `krater` schema in patchwork_central on skein, Weave production.
 { config, lib, ... }:
 let
   # Staging: Weave staging (https://weave-staging.patchworklabs.org). The client
@@ -131,13 +105,6 @@ let
 in
 {
   imports = [ ../../modules/krater ];
-
-  assertions = [
-    {
-      assertion = prodEnable -> productionWeaveClientId != "";
-      message = "hosts/weft/krater-production.nix turns Krater production on, but productionWeaveClientId in hosts/weft/krater.nix is empty";
-    }
-  ];
 
   # Recipients are in ../../secrets/secrets.nix (jsp + weft's host key).
   age.secrets = lib.mkMerge [
@@ -500,9 +467,6 @@ in
       cliClientId = "xp1VXxTDi-rsRWe9PMrmx75CJn3pOryT3j4RlyKzvnc";
     };
 
-    # No CI deploy for production yet: it gets its own key and user
-    # (krater-prod-deploy) when it goes on.
-    deployAuthorizedKeys = [ ];
     traefik.enable = false;
   };
 }

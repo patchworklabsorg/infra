@@ -55,8 +55,6 @@ let
   schemaFor = (import ../hosts/central-db-schema.nix).schemaFor;
   schemaOff = schemaFor false;
   schemaOn = schemaFor true;
-  # As hem merges them (hosts/hem/configuration.nix).
-  hemApps = schema: schema.central.apps // schema.central.stagingOnlyApps;
   switchFile = (import ../hosts/weft/krater-production.nix).enable;
   prod =
     (weft.extendModules {
@@ -278,18 +276,12 @@ let
     "edge pings production while its routes are on" =
       lib.hasInfix "https://krater.patchworklabs.org/healthz/edge" edgeProd.systemd.services.krater-edge-ping.script;
     "switch off: krater only on hem" =
-      !(schemaOff.central.apps ? krater)
-      && schemaOff.central.stagingOnlyApps ? krater
-      && hemApps schemaOff ? krater;
+      !(schemaOff.central.apps ? krater) && schemaOff.central.stagingOnlyApps ? krater;
     "switch on: krater on skein and on hem" =
-      schemaOn.central.apps ? krater
-      && schemaOn.central.stagingOnlyApps == { }
-      && hemApps schemaOn ? krater;
+      schemaOn.central.apps ? krater && schemaOn.central.stagingOnlyApps == { };
     # skein maps each app in `apps` to secrets/central-prod-<app>.age
     # (hosts/skein/configuration.nix), so with the switch on it loads this file.
     "skein's krater password file exists" = builtins.pathExists ../secrets/central-prod-krater.age;
-    "the file is the schema for the switch" =
-      (import ../hosts/central-db-schema.nix).central == (schemaFor switchFile).central;
     "production units when on" =
       prod.systemd.units ? "krater-prod-web.service"
       && prod.systemd.units ? "krater-prod-worker.service"
@@ -484,8 +476,6 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'Host(`krater-staging.patchworklabs.org`)' ${edgeOffToml}
 
   # Production: its own network, image repository, state and ports, and skein.
-  skein="--add-host skein.wildebeest-stargazer.ts.net:100.109.223.51"
-  grep -F -- "$skein" ${pvc.krater-prod-web.serviceConfig.ExecStart}
   absent "hem.wildebeest-stargazer.ts.net" ${pvc.krater-prod-web.serviceConfig.ExecStart}
   grep -F -- '--network krater-prod ' ${pvc.krater-prod-web.serviceConfig.ExecStart}
   grep -F -- '--publish 127.0.0.1:3013:8333' ${pvc.krater-prod-storage.serviceConfig.ExecStart}

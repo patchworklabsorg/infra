@@ -8,9 +8,8 @@
 #
 # Tailnet tags: tag:patchwork (ssh from admins, port 80 from alastor) and
 # tag:patchwork-krater. The policy in jaspermayone/infra lets tag:patchwork-krater
-# reach hem:5432 (central staging). Krater staging runs here (./krater.nix)
-# and uses hem only. Krater production is ready but off
-# (./krater-production.nix); it needs a grant to skein:5432 when it goes on.
+# reach hem:5432 (central staging) and skein:5432 (central production). Krater
+# staging uses hem only, and Krater production uses skein only (./krater.nix).
 #
 # Built on 2026-10-22 with `qm create`, `tofu import` and nixos-anywhere. Its
 # host key is a recipient of ad-join.age (AD logon).

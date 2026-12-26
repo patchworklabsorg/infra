@@ -1,10 +1,7 @@
 # skein — patchwork_central, production (pve01 VMID 355, 10.90.3.55, 4 GB)
 #
-# Was an empty, AD-joined Ubuntu VM ("patchwork database VM" in
-# jaspermayone/infra's Ansible inventory). Rebuilt as NixOS, and joined again
-# by modules/ad-join. Keep its lnx-skein-* groups and its computer object; the
-# new join resets the computer password. Before the install: remove skein from
-# the Ansible linux.yml run, so Ansible does not configure it too.
+# modules/ad-join joins it to AD. For a rebuild, keep its lnx-skein-* groups and
+# its computer object: the new join resets the computer password.
 { config, lib, ... }:
 let
   schema = (import ../central-db-schema.nix).central;
@@ -32,10 +29,7 @@ in
     inherit (schema) apps sharedSchemas;
     # Tailnet only, as on seam. On the LAN every VLAN 90 host could reach
     # the port. On the tailnet the policy in jaspermayone/infra picks the
-    # clients. No app connects to skein yet: Krater production is off
-    # (hosts/weft/krater-production.nix), and Krater staging uses hem. Weave
-    # uses its own database. When the switch goes on, krater is in `apps` and
-    # weft connects (it needs the tailnet grant to skein:5432).
+    # clients.
     allowedCIDRs = [ "100.64.0.0/10" ];
     firewallInterfaces = [ "tailscale0" ];
   };

@@ -151,7 +151,6 @@ Every tag is opt-in. A run without `-t` does nothing. Directory changes run once
 | `host-groups` | Creates `lnx-<host>-users` and `lnx-<host>-admins` for every NixOS host in the flake. |
 | `converge` | Copies `../ad/converge.ps1` and `../ad/org.json` to loom and runs phase Build as `svc-ansible`, against loom. The run is `-WhatIf` unless you add `-e ad_converge_apply=true`. Read the `WOULD` lines before you apply. An apply refuses uncommitted changes under `../ad`. Only SYSTEM and Administrators can write to the script directory on loom. The report shows the commit, the `WOULD`, `CHANGE`, `REPORT`, `ERROR` and `END` lines, and stderr. Then the play fails if the script exited with an error. `--check` is not supported. Migrate and Prune stay manual. |
 | `svc-posture` | Sets AES only and "not delegatable" on `svc-ansible`, `svc-lnx-join` and `svc-weave-ldap`. |
-| `user-mail` | Sets the `mail` attribute from `ad_user_mail`. Does nothing while the map is empty. |
 | `ldap-binds` | Creates the read-only LDAP bind accounts in `ad_ldap_bind_accounts` (`group_vars/patchwork.yml`). The list is empty until an app needs one; the comment there shows how to add one. |
 | `ca-check` | Lists the enterprise CAs in AD and the CA certificates on loom, and checks that `ad_ca_subject_match` selects them. Changes nothing. Run it before `ca-chain`. |
 | `ca-chain` | Exports the forest CA chain to `files/pki/patchwork.internal-ca-chain.pem`. |
@@ -219,7 +218,7 @@ Each DC keeps its own events. A JIT grant makes two events: one from the endpoin
 
 This section is optional. Do it only when you want mail.
 
-The DCs send through the Google Workspace SMTP relay, `smtp-relay.gmail.com` port 587 with STARTTLS. They do not log in. The relay accepts mail from the lab WAN address `69.54.28.49`. The sender is `ad-alerts@patchworklabs.org`, the recipient is `security@patchworklabs.org`. These values are in `inventory/group_vars/patchwork.yml` (`ad_alert_*`). The DCs use them only when mail is enabled. No secret is involved.
+The DCs send through the Google Workspace SMTP relay, `smtp-relay.gmail.com` port 587 with STARTTLS. They do not log in. The relay accepts mail from the lab WAN address `69.54.28.49`, which is set only in the Google Admin console. The sender is `ad-alerts@patchworklabs.org`, the recipient is `security@patchworklabs.org`. The relay, the sender and the recipient are in `inventory/group_vars/patchwork.yml` (`ad_alert_*`). The DCs use them only when mail is enabled. No secret is involved.
 
 Do this once in the Google Admin console:
 

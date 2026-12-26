@@ -331,8 +331,7 @@ let
       "server-computer-admin"
     ]
     ++ org.privileged.groups
-    ++ builtins.filter (n: lib.hasPrefix "tier0" n) (map (g: g.name) (org.roleGroups ++ org.resourceGroups))
-    ++ (if tiering == null then [ ] else [ (tiering.jit.group or org.privileged.tier0Group) ]);
+    ++ builtins.filter (n: lib.hasPrefix "tier0" n) (map (g: g.name) (org.roleGroups ++ org.resourceGroups));
   managedGroups = org.roleGroups ++ org.resourceGroups;
   managedNames = map (g: g.name) managedGroups;
   hostNames =

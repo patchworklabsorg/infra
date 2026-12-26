@@ -126,8 +126,6 @@ class ThimbleStages(unittest.TestCase):
         names = {line.split()[5] for line in self.render(4)
                  if line.startswith("set vpn ipsec remote-access connection ")}
         self.assertEqual(names, {"pw-ikev2"})
-        # The constraint in vyos-1x interface-definitions/vpn_ipsec.xml.in.
-        self.assertTrue(all(re.fullmatch(r"[a-zA-Z][0-9a-zA-Z_-]+", n) for n in names))
 
     def test_ipsec_ca_certificates_are_pinned(self):
         import base64

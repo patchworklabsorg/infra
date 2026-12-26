@@ -30,7 +30,7 @@ Declarative infrastructure for Patchwork Labs: every Patchwork host, the NixOS m
 | `bin/new-selvage-secrets` | Writes Selvage's restricted database password and env file, for `staging` or `production`. Reads the existing central password with your age identity. Prints no value. |
 | `bin/new-stash-krater-events-secret` | Writes the secret that signs Stash's events to Krater, for staging or production. Prints no value. |
 | `bin/set-env-secret` | Sets keys in an agenix env file, for example a Weave client id and secret. Asks for each value with the echo off. Prints no value. |
-| `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. Production is off until `hosts/weft/krater-production.nix` turns it on. |
+| `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. `hosts/weft/krater-production.nix` is production's switch. |
 | `tests/` | NixOS VM tests. |
 | `secrets/` | agenix secrets. `secrets.nix` lists the recipients of each file. |
 | `ansible/` | Ansible for the Windows hosts and AD: `windows.yml`, `ad.yml`. See `ansible/README.md`. |
@@ -203,7 +203,7 @@ alastor also rebuilds itself at 04:00 from `jaspermayone/infra` `main`. It uses 
 
 ## Krater on weft
 
-Krater staging runs on weft. Krater production is configured on weft too, and its secrets exist, but it is off until `hosts/weft/krater-production.nix` turns it on (the checklist is in `hosts/weft/krater.nix`). weft is its own VM, so the people who run Krater cannot read the other apps' secrets. alastor routes `krater-staging.patchworklabs.org` and `krater-staging-storage.patchworklabs.org` to nginx on weft over the tailnet (`nixosModules.edge-alastor`).
+Krater staging and production run on weft. `hosts/weft/krater-production.nix` is production's switch. weft is its own VM, so the people who run Krater cannot read the other apps' secrets. alastor routes `krater-staging.patchworklabs.org` and `krater-staging-storage.patchworklabs.org` to nginx on weft over the tailnet (`nixosModules.edge-alastor`).
 
 Krater has no registry image. `krater-build` fetches one commit of `patchworklabsorg/krater` and builds it on weft with the repo's own Dockerfile. A deploy writes the commit to `/var/lib/krater/source-rev`, then runs `systemctl start krater-build` (the running site keeps serving) and `systemctl restart krater-web`. Under blue/green (staging and production), the old site and the old `krater-worker` keep running until the new release is healthy. Production is the same with `krater-prod` in place of `krater` (`/var/lib/krater-prod/source-rev`, `krater-prod-build`, `krater-prod-web`). So Krater releases do not need a change here. Only the module and its settings do. Staging does this by itself for each commit on Krater's `main` (`krater-follow`, see "Deploys from main").
 
@@ -214,6 +214,15 @@ Staging deploys itself. The `Deploy` workflow in `patchworklabsorg/krater` runs 
 Krater staging's database is its schema `krater` in `patchwork_central` on hem (port 5432), like the other central apps. The module runs no Postgres of its own. weft reaches hem over the tailnet (`tag:patchwork-krater` to hem:5432). Sign-in is Weave staging.
 
 Before Krater staging runs: `bin/new-krater-secrets staging` (writes `krater-staging-env.age` and `central-staging-krater.age`), hem deployed with Krater's role password, Krater's app in Weave staging (client id in `hosts/weft/krater.nix`, client secret and Slack values in `krater-staging-env.age`), and DNS for its two hostnames (`krater-staging`, `krater-staging-storage`, proxied to alastor). Krater's compute stays off, so no Vast key is needed. Krater's `docs/dev/production.md` has the full checklist.
+
+To set production up again, for example on a new database host, keep this order:
+
+1. Fill in the empty keys of `krater-env.age` (`bin/new-krater-secrets production` makes the file). Krater does not start while one is empty.
+2. Give `tag:patchwork-krater` port 5432 of the database host in `jaspermayone/infra` `tailscale/policy.hujson`.
+3. Deploy the database host, so that Krater's role gets its password.
+4. Deploy weft, then run `systemctl start krater-prod-build` by hand.
+5. Add DNS for `krater` and `krater-storage`, proxied to alastor.
+6. Bump `patchwork-infra` in `jaspermayone/infra` and deploy alastor for the routes.
 
 ## Stash events to Krater
 

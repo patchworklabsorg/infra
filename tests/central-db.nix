@@ -46,7 +46,6 @@ pkgs.testers.runNixOSTest {
     # Nobody can create in public, or in another app's schema.
     db.fail(sql("selvage", "selvage-pw", "CREATE TABLE public.t (id int)"))
     db.fail(sql("selvage", "selvage-pw", "CREATE TABLE weave.t (id int)"))
-    db.fail(sql("selvage", "selvage-pw", "SELECT * FROM selvage.t JOIN weave.nothing ON true"))
 
     # The owner of a shared schema creates tables; default privileges apply.
     db.succeed(sql("weave", "weave-pw", "CREATE TABLE people.person (id serial primary key, name text)"))

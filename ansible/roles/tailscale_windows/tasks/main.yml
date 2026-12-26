@@ -14,11 +14,19 @@
 # failed_when: false, then decide below. A bare rc=1 here used to abort the
 # host with no explanation, and the two ways this probe fails need different
 # answers. See the next two tasks.
+# NoState means that tailscaled is still starting, for example just after the
+# install, and does not know yet if the node is logged in. Wait up to 30
+# seconds for the real state. ignore_errors, because a node that stays in
+# NoState is not a failure here: the tasks below treat it as not logged in.
 - name: Check Tailscale login state
   ansible.windows.win_command: '"C:\Program Files\Tailscale\tailscale.exe" status --json'
   register: tailscale_status
+  until: tailscale_status.rc != 0 or (tailscale_status.stdout | from_json).BackendState != 'NoState'
+  retries: 6
+  delay: 5
   changed_when: false
   failed_when: false
+  ignore_errors: true
 
 # tailscaled on Windows serves its LocalAPI to ONE user session at a time.
 # A session with the Tailscale GUI (tailscale-ipn.exe) open owns it, and every
@@ -119,7 +127,7 @@
   failed_when: false
   when:
     - tailscale_auth_key | length > 0
-    - (tailscale_status.stdout | from_json).BackendState == 'NeedsLogin'
+    - (tailscale_status.stdout | from_json).BackendState in ['NeedsLogin', 'NoState']
   no_log: true
 
 - name: Fail when the login failed

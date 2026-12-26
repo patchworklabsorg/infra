@@ -1,4 +1,4 @@
-# weft — Krater host (pve01 VMID 361, 10.90.3.61, 4 GB, 100 GB disk)
+# weft — Krater host (pve01 VMID 361, 10.90.3.61, 4 GB, 500 GB disk)
 #
 # One app per VM. Sudo and the docker group are root here, so only the
 # break-glass admins (modules/common) and lnx-weft-admins get them. Only this
@@ -8,9 +8,8 @@
 #
 # Tailnet tags: tag:patchwork (ssh from admins, port 80 from alastor) and
 # tag:patchwork-krater. The policy in jaspermayone/infra lets tag:patchwork-krater
-# reach hem:5432 (central staging). Krater staging runs here (./krater.nix)
-# and uses hem only. Krater production is ready but off
-# (./krater-production.nix); it needs a grant to skein:5432 when it goes on.
+# reach hem:5432 (central staging) and skein:5432 (central production). Krater
+# staging uses hem only, and Krater production uses skein only (./krater.nix).
 #
 # Built on 2026-10-22 with `qm create`, `tofu import` and nixos-anywhere. Its
 # host key is a recipient of ad-join.age (AD logon).
@@ -71,6 +70,13 @@ in
   ];
 
   networking.hostName = "weft";
+
+  # Keep glibc's 5-second default here. Krater's containers are on a Docker
+  # network: they copy these options, but their only server is Docker's own
+  # resolver, which waits about 4 seconds for a dead DC before it asks the next
+  # one. With a shorter timeout every lookup fails while one DC is hung
+  # (measured on 2026-12-24, patchworklabsorg/infra#141).
+  networking.resolvconf.extraOptions = lib.mkForce [ ];
   patchwork.lanAddress = "10.90.3.61";
   patchwork.banner.role = "krater host";
 
@@ -80,7 +86,7 @@ in
   # zram gives room for a build without the OOM killer.
   zramSwap.enable = true;
 
-  # The disk is 100 GB (terraform/proxmox/variables.tf; it was 40 GB at the
+  # The disk is 500 GB (terraform/proxmox/variables.tf; it was 40 GB at the
   # install). Proxmox grows the virtual disk in place, but the GPT root
   # partition and its ext4 keep their old size until these run: on each boot,
   # growpart grows the root partition to the end of the disk, then

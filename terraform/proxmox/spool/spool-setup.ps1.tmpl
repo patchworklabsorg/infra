@@ -10,7 +10,7 @@ $IpAddress    = '@@IP_ADDRESS@@'
 $PrefixLength = @@PREFIX_LENGTH@@
 $Gateway      = '@@GATEWAY@@'
 $DnsServers   = @('@@DNS1@@', '@@DNS2@@')
-$RdpAllowed   = '@@RDP_ALLOWED@@'
+$RdpAllowed   = '@@RDP_ALLOWED@@' -split ','
 
 # 1. Static IPv4. The specialize pass sets it on the NIC named in the answer
 #    file. If that name was wrong, set it here on the first connected NIC.
@@ -38,7 +38,7 @@ Set-ItemProperty -Path "$ts\WinStations\RDP-Tcp" -Name UserAuthentication -Value
 Set-ItemProperty -Path "$ts\WinStations\RDP-Tcp" -Name SecurityLayer -Value 2 -Type DWord
 
 # 3. Firewall: the built-in Remote Desktop rules stay off. One rule allows
-#    TCP 3389 only from the Patchwork VPN clients.
+#    TCP 3389 only from the Patchwork VPN and the home Jasper network.
 Get-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue | Disable-NetFirewallRule
 Remove-NetFirewallRule -Name 'Spool-RDP-VPN' -ErrorAction SilentlyContinue
 New-NetFirewallRule -Name 'Spool-RDP-VPN' -DisplayName 'Spool: RDP from the Patchwork VPN' `

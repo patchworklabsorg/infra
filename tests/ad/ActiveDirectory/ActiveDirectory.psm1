@@ -8,7 +8,9 @@
 # have access to a silo before the silo is assigned to it, a member with a
 # time to live needs the PAM optional feature, and the RID 500 account
 # cannot be a silo member in a way that matters (the test checks the
-# script never tries).
+# script never tries). For email addresses: proxyAddresses has many values,
+# AD keeps them in no fixed order (the fake stores them reversed), and a
+# search for one value ignores case.
 #
 # ACLs: Get-Acl and Set-Acl on "AD:\<dn>" paths. An object keeps only its
 # explicit ACEs. A fake security object has the methods converge.ps1 uses
@@ -42,7 +44,18 @@ function New-PolicyDefaults {
 }
 
 $userAttrs = 'company', 'division', 'department', 'title', 'givenName', 'sn', 'displayName',
-'manager', 'userPrincipalName', 'mail', 'employeeID'
+'manager', 'userPrincipalName', 'mail', 'employeeID', 'proxyAddresses'
+
+# An attribute value as AD stores it. A multi-value attribute has no order:
+# the fake reverses it, so a caller that depends on the order fails.
+function ConvertTo-FakeValue($Value) {
+    if ($Value -is [array]) {
+        $copy = @($Value | ForEach-Object { "$_" })
+        [array]::Reverse($copy)
+        return , $copy
+    }
+    $Value
+}
 
 function Reset-FakeAD {
     $script:objects.Clear()
@@ -63,9 +76,10 @@ function Get-FakeADState {
     # Deep enough copy to compare before and after a -WhatIf run.
     ($script:objects | ForEach-Object {
         $o = $_
-        '{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $o.DN, $o.Class, $o.Enabled, $o.Scope, $o.Protected,
+        '{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $o.DN, $o.Class, $o.Enabled, $o.Scope, $o.Protected,
             (($o.Attrs.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ';'),
-            (($o.Members | Sort-Object | ForEach-Object { if ($o.Ttl.ContainsKey($_)) { "$_<TTL>" } else { "$_" } }) -join ';')
+            (($o.Members | Sort-Object | ForEach-Object { if ($o.Ttl.ContainsKey($_)) { "$_<TTL>" } else { "$_" } }) -join ';'),
+            $o.Sam, $o.Description
     }) + ($script:objects | Where-Object { $_.Acl.Count } | ForEach-Object { "ACL $($_.DN)|$(($_.Acl | ForEach-Object { Format-FakeAce $_ }) -join ';')" }) + ($script:upnSuffixes -join ';') + (Format-FakePolicy $script:defaultPolicy) + ($script:psos | ForEach-Object {
         "PSO $($_.Name)|$($_.Precedence)|$($_.Description)|$(Format-FakePolicy $_.Policy)|$(($_.Subjects | Sort-Object) -join ';')"
     }) -join "`n"
@@ -165,12 +179,24 @@ function Set-ADForest { param($Identity, [hashtable]$UPNSuffixes, $Server)
 }
 
 # --- Generic objects ---------------------------------------------------------
-function Get-ADObject { param([string]$Filter, $SearchBase, $SearchScope, $Properties, $Server, $Identity)
+function Get-ADObject { param([string]$Filter, $SearchBase, $SearchScope, $Properties, $Server, $Identity, [string]$LDAPFilter)
     # Like the real cmdlet: an empty -Properties fails validation.
     if ($PSBoundParameters.ContainsKey('Properties') -and @($Properties).Count -eq 0) {
         throw "Cannot validate argument on parameter 'Properties'."
     }
     if ($Identity) { return ConvertTo-Fake (Find-Fake $Identity) }
+    if ($LDAPFilter) {
+        # Only "(|(attr=value)(attr=value)...)". Like AD, a match on a string
+        # attribute ignores case, and one value of a multi-value attribute is
+        # enough.
+        if ($LDAPFilter -notmatch '^\(\|(\(\w+=[^()*\\]+\))+\)$') { throw "Fake AD does not support LDAP filter: $LDAPFilter" }
+        $clauses = @([regex]::Matches($LDAPFilter, '\((\w+)=([^()]+)\)') | ForEach-Object { , @($_.Groups[1].Value, $_.Groups[2].Value) })
+        $script:objects | Where-Object {
+            $o = $_
+            @($clauses | Where-Object { @($o.Attrs[$_[0]]) -contains $_[1] }).Count -gt 0
+        } | ForEach-Object { ConvertTo-Fake $_ }
+        return
+    }
     Select-Fake $Filter $SearchBase | ForEach-Object { ConvertTo-Fake $_ }
 }
 function Set-ADObject { param($Identity, $ProtectedFromAccidentalDeletion, $Server)
@@ -249,12 +275,12 @@ function New-ADUser { param([string]$Name, [string]$SamAccountName, [string]$Pat
         throw "UPN suffix not registered: $upn"
     }
     $o = Add-FakeObject "CN=$Name,$Path" 'user' @{ Sam = $SamAccountName; Enabled = [bool]$Enabled }
-    foreach ($k in $OtherAttributes.Keys) { $o.Attrs[$k] = $OtherAttributes[$k] }
+    foreach ($k in $OtherAttributes.Keys) { $o.Attrs[$k] = ConvertTo-FakeValue $OtherAttributes[$k] }
     $o.Attrs['pwdLastSet'] = 0
 }
 function Set-ADUser { param($Identity, [hashtable]$Replace, [string[]]$Clear, $Server)
     $o = Find-Fake $Identity
-    if ($Replace) { foreach ($k in $Replace.Keys) { $o.Attrs[$k] = $Replace[$k] } }
+    if ($Replace) { foreach ($k in $Replace.Keys) { $o.Attrs[$k] = ConvertTo-FakeValue $Replace[$k] } }
     foreach ($k in @($Clear)) { if ($k) { $o.Attrs.Remove($k) } }
 }
 function Disable-ADAccount { param($Identity, $Server) (Find-Fake $Identity).Enabled = $false }
@@ -489,7 +515,7 @@ function New-ADAuthenticationPolicySilo { param([string]$Name, $Description, [sw
     $o.Attrs['UserAuthenticationPolicy'] = Resolve-FakePolicyDN $UserAuthenticationPolicy
     $o.Attrs['ComputerAuthenticationPolicy'] = Resolve-FakePolicyDN $ComputerAuthenticationPolicy
     $o.Attrs['ServiceAuthenticationPolicy'] = Resolve-FakePolicyDN $ServiceAuthenticationPolicy
-    $o.Attrs['msDS-AuthNPolicySiloMembers'] = @()
+    # No msDS-AuthNPolicySiloMembers: AD leaves out an attribute that is not set.
 }
 function Set-ADAuthenticationPolicySilo { param($Identity, $Description, [bool]$Enforce, $UserAuthenticationPolicy,
         $ComputerAuthenticationPolicy, $ServiceAuthenticationPolicy, [string[]]$Clear, $Server)
@@ -514,7 +540,7 @@ function Grant-ADAuthenticationPolicySiloAccess { param($Identity, $Account, $Se
     $silo = Find-FakeAuthN $Identity 'msDS-AuthNPolicySilo'
     $a = Find-Fake $Account
     if ($a.Sid -and $a.Sid -like '*-500') { throw 'Test: converge.ps1 must not put the built-in Administrator in a silo' }
-    $have = @($silo.Attrs['msDS-AuthNPolicySiloMembers'])
+    $have = @($silo.Attrs['msDS-AuthNPolicySiloMembers'] | Where-Object { $_ })
     if ($have -contains $a.DN) { throw "Already has access: $($a.DN)" }
     $silo.Attrs['msDS-AuthNPolicySiloMembers'] = @($have + $a.DN)
 }

@@ -8,7 +8,6 @@
 # ============================================================================
 
 domain_name:    patchwork.internal
-domain_realm:   PATCHWORK.INTERNAL
 # From Get-ADDomain on loom.
 domain_netbios: "PATCHWORK"
 
@@ -81,11 +80,6 @@ dhcp_scopes:
   - scope_id: 10.92.3.0
     exclusions: []
 
-# --- User mail (ad.yml -t user-mail) ------------------------------------------
-# SamAccountName -> mail address. The play fills in the mail attribute only.
-# It does not create accounts. Empty: the tag does nothing.
-ad_user_mail: {}
-
 # --- Tier 0 (ad.yml tiering tags, ad/TIERING.md) --------------------------------
 # Alerts for -t breakglass-alert and -t jit-endpoint. The DCs always write an
 # event to the Application log (sources Patchwork-Alert and Patchwork-JIT).
@@ -94,12 +88,11 @@ ad_alert_mail_enabled: false
 
 # The values below are used only when mail is enabled. The DCs then send
 # through the Google Workspace SMTP relay: STARTTLS on 587, no login. The
-# relay accepts the lab WAN address. Add it in the Google Admin console:
+# relay accepts the lab WAN address, 69.54.28.49. Add it in the Google Admin console:
 # Apps > Google Workspace > Gmail > Routing > SMTP relay service, "Only
 # accept mail from the specified IP addresses", require TLS.
 ad_alert_smtp_host: smtp-relay.gmail.com
 ad_alert_smtp_port: 587
-ad_alert_wan_ip: 69.54.28.49
 ad_alert_from: ad-alerts@patchworklabs.org
 ad_alert_to: security@patchworklabs.org
 ad_alert_subject_prefix: patchwork.internal

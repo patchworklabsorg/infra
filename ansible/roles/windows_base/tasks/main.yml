@@ -36,8 +36,3 @@
         enabled: {{ windows_exporter_collectors }}
     dest: 'C:\Program Files\windows_exporter\config.yaml'
   notify: Restart windows_exporter
-
-# Next candidates for this role (all low-risk, high-repeat):
-#   - DNS records on loom     -> community.windows.win_dns_record
-#   - Windows features state  -> ansible.windows.win_feature
-#   - time / NTP, hostname, static IP on first boot -> ansible.windows.win_*

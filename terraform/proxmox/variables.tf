@@ -53,8 +53,8 @@ variable "vms" {
   default = {
     warp = {
       vmid      = 356
-      memory_mb = 6144
-      cores     = 4
+      memory_mb = 2048
+      cores     = 2
       disk_gb   = 40
       ip        = "10.90.3.56"
     }
@@ -86,13 +86,14 @@ variable "vms" {
       disk_gb   = 20
       ip        = "10.90.3.60"
     }
-    # Krater: two SeaweedFS stores (production's up to 50 GB of members'
-    # checkpoints and outputs), two image repositories and the BuildKit cache.
+    # Krater: two SeaweedFS stores of checkpoints and outputs (up to 250 GB
+    # for production and 150 GB for staging, hosts/weft/krater.nix), two image
+    # repositories and the BuildKit cache.
     weft = {
       vmid      = 361
       memory_mb = 4096
       cores     = 2
-      disk_gb   = 100
+      disk_gb   = 500
       ip        = "10.90.3.61"
     }
     # Stash: the archive. More disk than the others, because the archived files live on it.
@@ -133,7 +134,7 @@ variable "windows_iso_file_id" {
 }
 
 variable "spool" {
-  description = "The Tier 0 jump host spool (Windows Server 2025), VMID 359 at 10.90.3.59. The memory matches the live VM (8 GiB)."
+  description = "The Tier 0 jump host spool (Windows Server 2025), VMID 359 at 10.90.3.59. The memory matches the live VM (4 GiB; pve01 has no room for more until it gets RAM, 2026-12-23)."
   type = object({
     vmid      = number
     memory_mb = number
@@ -144,7 +145,7 @@ variable "spool" {
 
   default = {
     vmid      = 359
-    memory_mb = 8192
+    memory_mb = 4096
     cores     = 2
     disk_gb   = 60
     ip        = "10.90.3.59"

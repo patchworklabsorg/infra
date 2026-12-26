@@ -109,6 +109,16 @@ in
       '';
       nameservers = cfg.lanNameservers;
       search = [ "patchwork.internal" ];
+      # glibc asks the servers in order and never marks one as dead. By default
+      # it waits 5 seconds for each, so one DC that does not answer makes every
+      # lookup slower than the connect timeout of the apps
+      # (patchworklabsorg/infra#141). Containers on the host network get these
+      # options too. Turn them off on a host with containers on a Docker network
+      # (hosts/weft says why).
+      resolvconf.extraOptions = [
+        "timeout:1"
+        "attempts:3"
+      ];
       firewall = {
         enable = true;
         allowedTCPPorts = [ 22 ];
@@ -123,22 +133,17 @@ in
 
     users.mutableUsers = false;
     users.groups.admins = { };
-    users.users = lib.genAttrs (cfg.admins ++ cfg.members) (
-      name:
-      {
-        isNormalUser = true;
-        shell = pkgs.zsh;
-        openssh.authorizedKeys.keys = keys.${name};
-      }
-      // {
-        extraGroups =
-          lib.optionals (lib.elem name cfg.admins) [
-            "wheel"
-            "admins"
-          ]
-          ++ lib.optional config.virtualisation.docker.enable "docker";
-      }
-    );
+    users.users = lib.genAttrs (cfg.admins ++ cfg.members) (name: {
+      isNormalUser = true;
+      shell = pkgs.zsh;
+      openssh.authorizedKeys.keys = keys.${name};
+      extraGroups =
+        lib.optionals (lib.elem name cfg.admins) [
+          "wheel"
+          "admins"
+        ]
+        ++ lib.optional config.virtualisation.docker.enable "docker";
+    });
     security.sudo.wheelNeedsPassword = false;
     programs.zsh.enable = true;
 

@@ -20,7 +20,6 @@
 #   -t svc-posture      service accounts: AES only, not delegatable
 #   -t ldap-binds       read-only LDAP bind accounts from
 #                       ad_ldap_bind_accounts (empty today)
-#   -t user-mail        fill in the mail attribute from ad_user_mail
 #   -t ca-check         list the CAs in AD and on loom, and check
 #                       ad_ca_subject_match against them. REPORT ONLY
 #   -t ca-chain         export the forest CA chain to files/pki/
@@ -52,10 +51,6 @@
   hosts: domain_controllers
   gather_facts: false
   vars:
-    # ansible_host is the address in hosts.yml; ad_dcs[0] carries both name and ip.
-    ad_is_primary_dc: >-
-      {{ ansible_host in [ad_dcs[0].ip, ad_dcs[0].name]
-         or inventory_hostname == ad_dcs[0].name.split('.')[0] }}
     # Accounts that must stay OUT of Protected Users for WinRM/NTLM and adcli
     # to work, and that must carry AccountNotDelegated + AES-only (24).
     ad_audit_service_accounts:
@@ -143,7 +138,11 @@
 
           # 2. Protected Users: list members, flag any service account.
           $pu = @()
-          try { $pu = Get-ADGroupMember -Identity 'Protected Users' | Select-Object -ExpandProperty SamAccountName } catch {}
+          try {
+            $pu = @(Get-ADGroupMember -Identity 'Protected Users' -ErrorAction Stop | Select-Object -ExpandProperty SamAccountName)
+          } catch {
+            $findings += "cannot read Protected Users, so its members were not checked: $($_.Exception.Message)"
+          }
           foreach ($svc in @({{ ad_audit_service_accounts | map('tojson') | join(', ') }})) {
             if ($pu -contains $svc) { $findings += "$svc is in Protected Users (breaks NTLM/WinRM and adcli)" }
           }
@@ -544,48 +543,6 @@
         var: ad_svc_posture.result
       when: ad_is_primary_dc
       tags: [svc-posture, never]
-
-    # ------------------------------------------------------------ user-mail
-    # Every consumer that reads a user out of AD reads the address from the
-    # mail attribute. The accounts themselves are made by hand in the
-    # console; this only fills in the one attribute, and only for the
-    # accounts that ad_user_mail names.
-    - name: User mail | Fill in the mail attribute
-      ansible.windows.win_powershell:
-        script: |
-          $Ansible.Changed = $false
-          Import-Module ActiveDirectory
-          $changed = @()
-          $wanted = @{
-          {% for name, address in (ad_user_mail | default({})) | dictsort %}
-            {{ name | tojson }} = {{ address | tojson }}
-          {% endfor %}
-          }
-          foreach ($name in $wanted.Keys) {
-            $u = Get-ADUser -Filter "SamAccountName -eq '$name'" -Properties mail
-            # A name with no account is reported, not created. This play does
-            # not make people; it only fills in an attribute.
-            if (-not $u) { $changed += "$name absent"; continue }
-            if ($u.mail -ne $wanted[$name]) {
-              Set-ADUser -Identity $name -EmailAddress $wanted[$name]
-              $changed += "$name mail->$($wanted[$name])"
-              $Ansible.Changed = $true
-            }
-          }
-          $Ansible.Result = $changed
-      register: ad_user_mail_result
-      when:
-        - ad_is_primary_dc
-        - (ad_user_mail | default({})) | length > 0
-      tags: [user-mail, never]
-
-    - name: User mail | Report
-      ansible.builtin.debug:
-        var: ad_user_mail_result.result
-      when:
-        - ad_is_primary_dc
-        - (ad_user_mail | default({})) | length > 0
-      tags: [user-mail, never]
 
     # ------------------------------------------------------------ ldap-binds
     - name: LDAP binds | Report that no account is declared
@@ -1640,7 +1597,6 @@
           } else {
             $text = "[Unicode]`r`nUnicode=yes`r`n[Version]`r`nsignature=`"`$CHICAGO`$`"`r`nRevision=1`r`n"
             $enc = [System.Text.Encoding]::Unicode
-            $fileChange = 'create GptTmpl.inf'
           }
           $lines = [System.Collections.Generic.List[string]]($text -split "`r`n")
           $start = $lines.FindIndex([Predicate[string]]{ param($l) $l.Trim() -eq '[System Access]' })

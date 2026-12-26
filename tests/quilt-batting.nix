@@ -1,7 +1,5 @@
 # Evaluates hosts/batting/quilt.nix on a minimal host and checks the
-# production and staging units. The routes are nginx on batting and
-# edge-alastor on alastor, so there is no Traefik fragment here. No VM: the
-# containers need ghcr, seam and hem.
+# production and staging units. No VM: the containers need ghcr, seam and hem.
 #   nix build .#checks.<system>.quilt-batting
 {
   pkgs,
@@ -41,22 +39,20 @@ let
   svc = host.systemd.services;
   afterLines =
     text: lib.concatStrings (lib.filter (l: lib.hasPrefix "After=" l) (lib.splitString "\n" text));
+  partOf = name: host.systemd.services.${name}.partOf;
   checks = {
-    "web unit exists" = units ? "quilt-web.service";
-    "worker unit exists" = units ? "quilt-worker.service";
-    "worker is partOf web" = lib.hasInfix "PartOf=quilt-web.service" worker;
+    "worker is partOf web" = lib.elem "quilt-web.service" (partOf "quilt-worker");
     "worker starts after web" = lib.hasInfix "quilt-web.service" (afterLines worker);
-    "web restarts on failure" = lib.hasInfix "Restart=on-failure" web;
-    "staging web unit exists" = units ? "quilt-staging-web.service";
-    "staging worker unit exists" = units ? "quilt-staging-worker.service";
-    "staging worker is partOf staging web" =
-      lib.hasInfix "PartOf=quilt-staging-web.service" stagingWorker;
+    "web always restarts" = lib.hasInfix "Restart=always" web;
+    "staging worker is partOf staging web" = lib.elem "quilt-staging-web.service" (
+      partOf "quilt-staging-worker"
+    );
     "staging worker starts after staging web" = lib.hasInfix "quilt-staging-web.service" (
       afterLines stagingWorker
     );
     "staging worker is not partOf production" =
-      !(lib.hasInfix "PartOf=quilt-web.service" stagingWorker);
-    "staging web restarts on failure" = lib.hasInfix "Restart=on-failure" stagingWeb;
+      !(lib.elem "quilt-web.service" (partOf "quilt-staging-worker"));
+    "staging web always restarts" = lib.hasInfix "Restart=always" stagingWeb;
   };
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
 in
@@ -71,10 +67,11 @@ pkgs.runCommand "quilt-batting" { } ''
     fi
   }
 
-  # No Traefik on batting.
-  test ${lib.boolToString (host.environment.etc ? "traefik/conf.d/quilt.toml")} = false
   grep -F -- '-b 127.0.0.1 -p 3005' ${host.systemd.services.quilt-web.serviceConfig.ExecStart}
   grep -F 'good_job start' ${host.systemd.services.quilt-worker.serviceConfig.ExecStart}
+  # The worker runs the image ID of the web container, not the moving tag.
+  grep -F "inspect -f '{{.Image}}' quilt-web)" ${svc.quilt-worker.serviceConfig.ExecStart}
+  absent 'ghcr.io' ${svc.quilt-worker.serviceConfig.ExecStart}
 
   # Production: RAILS_ENV=production, the production env file, no sandbox.
   grep -F 'RAILS_ENV=production' ${svc.quilt-web.serviceConfig.ExecStart}

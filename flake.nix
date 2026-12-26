@@ -65,6 +65,25 @@
             { system.configurationRevision = self.rev or self.dirtyRev or null; }
           ];
         };
+
+      # deploy-rs's helpers with the deploy-rs program of nixpkgs, which comes
+      # from cache.nixos.org. The program of the flake is compiled from source
+      # in every CI run.
+      deployLib = nixpkgs.lib.genAttrs (builtins.attrNames deploy-rs.lib) (
+        system:
+        (import nixpkgs {
+          inherit system;
+          overlays = [
+            deploy-rs.overlays.default
+            (_final: prev: {
+              deploy-rs = {
+                inherit (nixpkgs.legacyPackages.${system}) deploy-rs;
+                inherit (prev.deploy-rs) lib;
+              };
+            })
+          ];
+        }).deploy-rs.lib
+      );
     in
     {
       nixosModules = {
@@ -108,13 +127,25 @@
         profiles.system = {
           sshUser = "jsp";
           user = "root";
-          path = deploy-rs.lib.x86_64-linux.activate.nixos self.nixosConfigurations.${name};
+          path = deployLib.x86_64-linux.activate.nixos self.nixosConfigurations.${name};
         };
       });
 
       checks =
         nixpkgs.lib.recursiveUpdate
-          (builtins.mapAttrs (_: deployLib: deployLib.deployChecks self.deploy) deploy-rs.lib)
+          # deploy-rs's own checks, deploy-schema-<host> and deploy-activate-<host>.
+          # Both build the whole system of each host they are for, so there is one
+          # of each for each host: CI builds them on several machines.
+          (builtins.mapAttrs (
+            _: lib:
+            nixpkgs.lib.concatMapAttrs (
+              host: node:
+              nixpkgs.lib.mapAttrs' (check: value: {
+                name = "${check}-${host}";
+                inherit value;
+              }) (lib.deployChecks (self.deploy // { nodes.${host} = node; }))
+            ) self.deploy.nodes
+          ) deployLib)
           (
             nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
               system:
@@ -127,6 +158,10 @@
                   hosts = builtins.attrNames self.nixosConfigurations;
                 };
                 local-ad-names = import ./tests/local-ad-names.nix {
+                  inherit pkgs;
+                  hosts = self.nixosConfigurations;
+                };
+                boot-resilience = import ./tests/boot-resilience.nix {
                   inherit pkgs;
                   hosts = self.nixosConfigurations;
                 };
@@ -211,10 +246,10 @@
             packages = [
               pkgs.opentofu
               pkgs.google-cloud-sdk
-              # agenix -e / -r, and bin/new-quilt-staging-secrets.
+              # agenix -e / -r.
               agenix.packages.${system}.default
               pkgs.openssl
-              # bin/new-stash-secrets encrypts with age itself.
+              # Most bin/new-*-secrets scripts encrypt with age itself.
               pkgs.age
             ];
           };

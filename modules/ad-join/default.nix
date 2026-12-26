@@ -13,8 +13,8 @@
 #   - The computer object goes in the Member-Servers OU.
 #
 # The join is one command and needs the svc-lnx-join password, so it runs once
-# from ad-join.service: only when /etc/krb5.keytab is missing, and only when
-# the password file exists. sssd starts after it.
+# from ad-join.service, only when /etc/krb5.keytab is missing. sssd starts after
+# it.
 {
   config,
   lib,
@@ -24,8 +24,19 @@
 let
   cfg = config.patchwork.ad;
   host = config.networking.hostName;
-  realm = lib.toUpper cfg.domain;
-  secretFile = ../../secrets/ad-join.age;
+  domain = "patchwork.internal";
+  realm = lib.toUpper domain;
+  # Domain controllers, KDCs and time source. PDC emulator first, as in group_vars/patchwork.yml.
+  dcs = [
+    "loom.patchwork.internal"
+    "spindle.patchwork.internal"
+  ];
+  # AD groups: members of the first may log in, members of the second get sudo (with their AD password).
+  logonGroup = "lnx-${host}-users";
+  sudoGroup = "lnx-${host}-admins";
+  computerOU = "OU=Servers,OU=Patchwork,DC=patchwork,DC=internal";
+  # Has join delegation on computerOU.
+  joinAccount = "svc-lnx-join";
 in
 {
   options.patchwork.ad = {
@@ -34,62 +45,16 @@ in
       default = true;
       description = "Join patchwork.internal. Every Patchwork host does.";
     };
-
-    domain = lib.mkOption {
-      type = lib.types.str;
-      default = "patchwork.internal";
-    };
-
-    dcs = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      # PDC emulator first, as in group_vars/patchwork.yml.
-      default = [
-        "loom.patchwork.internal"
-        "spindle.patchwork.internal"
-      ];
-      description = "Domain controllers. They are also the KDCs and the time source.";
-    };
-
-    logonGroup = lib.mkOption {
-      type = lib.types.str;
-      default = "lnx-${host}-users";
-      description = "AD group whose members may log in.";
-    };
-
-    sudoGroup = lib.mkOption {
-      type = lib.types.str;
-      default = "lnx-${host}-admins";
-      description = "AD group whose members get sudo (with their AD password).";
-    };
-
-    computerOU = lib.mkOption {
-      type = lib.types.str;
-      default = "OU=Servers,OU=Patchwork,DC=patchwork,DC=internal";
-    };
-
-    joinAccount = lib.mkOption {
-      type = lib.types.str;
-      default = "svc-lnx-join";
-      description = "Account with join delegation on computerOU.";
-    };
-
-    joinPasswordFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = if builtins.pathExists secretFile then config.age.secrets.ad-join.path else null;
-      defaultText = lib.literalExpression "config.age.secrets.ad-join.path, when secrets/ad-join.age exists";
-      description = "File with the joinAccount password only. null: join by hand.";
-    };
   };
 
   config = lib.mkIf cfg.enable {
-    age.secrets = lib.mkIf (builtins.pathExists secretFile) {
-      ad-join.file = secretFile;
-    };
+    # The joinAccount password only.
+    age.secrets.ad-join.file = ../../secrets/ad-join.age;
 
-    networking.domain = cfg.domain;
+    networking.domain = domain;
     # Kerberos refuses a clock more than 5 minutes off. Use the DCs, which the
     # rest of the forest uses too.
-    networking.timeServers = cfg.dcs;
+    networking.timeServers = dcs;
 
     security.krb5 = {
       enable = true;
@@ -104,13 +69,13 @@ in
           permitted_enctypes = "aes256-cts-hmac-sha1-96 aes128-cts-hmac-sha1-96";
         };
         realms.${realm} = {
-          kdc = cfg.dcs;
-          admin_server = builtins.head cfg.dcs;
-          default_domain = cfg.domain;
+          kdc = dcs;
+          admin_server = builtins.head dcs;
+          default_domain = domain;
         };
         domain_realm = {
-          ".${cfg.domain}" = realm;
-          ${cfg.domain} = realm;
+          ".${domain}" = realm;
+          ${domain} = realm;
         };
       };
     };
@@ -118,7 +83,7 @@ in
     environment.systemPackages = [ pkgs.adcli ];
 
     systemd.services.ad-join = {
-      description = "Join ${cfg.domain}";
+      description = "Join ${domain}";
       wantedBy = [ "multi-user.target" ];
       before = [ "sssd.service" ];
       after = [ "network-online.target" ];
@@ -131,45 +96,37 @@ in
       path = [ pkgs.adcli ];
       # --ldap-passwd: Server 2025 refuses SASL/GSSAPI for a password join.
       # --stdin-password keeps the password out of the process table.
-      script =
-        if cfg.joinPasswordFile == null then
-          ''
-            echo "ad-join: no join password file. Join by hand:" >&2
-            echo "  adcli join ${cfg.domain} --login-user=${cfg.joinAccount} --computer-ou='${cfg.computerOU}' --host-fqdn=${host}.${cfg.domain} --ldap-passwd" >&2
-            exit 1
-          ''
-        else
-          ''
-            # Join and test against the same DC (the PDC emulator). A test
-            # against the other DC can run before the new computer account
-            # replicates, and then fails with "not found in Kerberos database".
-            # $(...) drops the trailing newline, which adcli would keep.
-            printf '%s' "$(cat ${cfg.joinPasswordFile})" | adcli join ${cfg.domain} \
-              --domain-controller=${builtins.head cfg.dcs} \
-              --login-user=${cfg.joinAccount} \
-              --computer-ou='${cfg.computerOU}' \
-              --host-fqdn=${host}.${cfg.domain} \
-              --ldap-passwd \
-              --stdin-password
-            adcli testjoin --domain=${cfg.domain} --domain-controller=${builtins.head cfg.dcs}
-          '';
+      script = ''
+        # Join and test against the same DC (the PDC emulator). A test
+        # against the other DC can run before the new computer account
+        # replicates, and then fails with "not found in Kerberos database".
+        # $(...) drops the trailing newline, which adcli would keep.
+        printf '%s' "$(cat ${config.age.secrets.ad-join.path})" | adcli join ${domain} \
+          --domain-controller=${builtins.head dcs} \
+          --login-user=${joinAccount} \
+          --computer-ou='${computerOU}' \
+          --host-fqdn=${host}.${domain} \
+          --ldap-passwd \
+          --stdin-password
+        adcli testjoin --domain=${domain} --domain-controller=${builtins.head dcs}
+      '';
     };
 
     services.sssd = {
       enable = true;
       config = ''
         [sssd]
-        domains = ${cfg.domain}
+        domains = ${domain}
         config_file_version = 2
         services = nss, pam, ssh
 
-        [domain/${cfg.domain}]
+        [domain/${domain}]
         id_provider = ad
         auth_provider = ad
         chpass_provider = ad
-        ad_domain = ${cfg.domain}
+        ad_domain = ${domain}
         krb5_realm = ${realm}
-        ad_server = ${lib.concatStringsSep ", " cfg.dcs}
+        ad_server = ${lib.concatStringsSep ", " dcs}
         cache_credentials = True
         krb5_store_password_if_offline = True
         ldap_id_mapping = True
@@ -180,7 +137,7 @@ in
         ldap_user_extra_attrs = altSecurityIdentities:altSecurityIdentities
         ldap_user_ssh_public_key = altSecurityIdentities
         access_provider = simple
-        simple_allow_groups = ${cfg.logonGroup}
+        simple_allow_groups = ${logonGroup}
       '';
     };
     # sssd exits when its AD provider does not start in time, for example when
@@ -231,7 +188,7 @@ in
 
     security.sudo.extraRules = [
       {
-        groups = [ cfg.sudoGroup ];
+        groups = [ sudoGroup ];
         commands = [ "ALL" ];
       }
     ];

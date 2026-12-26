@@ -1,12 +1,3 @@
-# For later only. If a VM exists before its first apply, uncomment its import
-# block before the plan. The ID format is <node>/<vmid>. skein and seam are in
-# the state. warp was created with qm on 2026-10-20 and imported this way.
-#
-# import {
-#   to = proxmox_virtual_environment_vm.nixos["hem"]
-#   id = "pve01/358"
-# }
-
 # The installer ISO. `nix build .#installer-iso -o result-installer` builds it
 # (root takes the admin SSH keys). Terraform uploads it to the node. The VMs
 # boot from it.

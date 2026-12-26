@@ -26,23 +26,18 @@
 #                 entrypoint runs `db:migrate` before the server starts.
 #   quilt-worker  `bundle exec good_job start`. Waits for GET /up on the web
 #                 server (so the migrations ran), and restarts on failure
-#                 until the schema is there. partOf quilt-web, so
+#                 until the schema is there. It runs the image of the
+#                 quilt-web container and never pulls. partOf quilt-web, so
 #                 `systemctl restart quilt-web` moves both to a new image.
 #
 # Image: `image` is a full ref. The default tag `main` follows the newest push
 # to main. Pin it to `ghcr.io/patchworklabsorg/quilt:<sha>` for a known build.
-# Each start pulls the ref again, so `systemctl restart quilt-web` deploys the
-# newest `main`.
-#
-# Traefik routing (`traefik.*` options) is a fragment in
-# /etc/traefik/conf.d/quilt.toml. The host's Traefik must use the file
-# provider on that directory and define the cert resolver and middlewares the
-# routers name. jaspermayone/infra's modules/traefik does both.
+# Each start of quilt-web pulls the ref again, so `systemctl restart quilt-web`
+# deploys the newest `main`.
 #
 # Staging (optional, `staging.enable`) is a second, separate instance from the
 # same `mkInstance` function below: units and containers quilt-staging-web and
-# quilt-staging-worker, its own port, image, env file and extraEnv, router
-# `quilt-staging` in the same Traefik fragment. It runs with
+# quilt-staging-worker, its own port, image, env file and extraEnv. It runs with
 # RAILS_ENV=staging. In that environment Quilt requires the Mercury sandbox
 # URL and refuses the live one, so staging cannot move real money. Its
 # database is patchwork_central_restricted on hem:5433 (the restricted staging
@@ -74,7 +69,7 @@ let
   #   label            human prefix for unit descriptions ("Quilt")
   #   railsEnv         RAILS_ENV for both containers
   #   port             loopback port of the web server
-  #   image            image ref, pulled on each start
+  #   image            image ref, pulled on each start of the web unit
   #   environmentFile  agenix env file (docs/deploy.md of patchworklabsorg/quilt)
   #   extraEnv         extra container env; it overrides the env file
   mkInstance =
@@ -101,7 +96,12 @@ let
 
       common = unit: {
         after = [ "docker.service" ];
-        requires = [ "docker.service" ];
+        # Not `requires`: when Docker fails its first start at boot, `requires`
+        # cancels this unit and nothing starts it again. With `wants` it starts,
+        # fails and retries (Restart below). See patchworklabsorg/infra#140.
+        wants = [ "docker.service" ];
+        # An explicit stop or restart of Docker still stops or restarts this unit.
+        partOf = [ "docker.service" ];
         wantedBy = [ "multi-user.target" ];
         # The worker restarts until the schema exists. Never stop retrying.
         startLimitIntervalSec = 0;
@@ -110,7 +110,9 @@ let
           # A large new image layer takes longer than systemd's 90-second default.
           TimeoutStartSec = "10min";
           ExecStop = "${dockerBin} stop ${name}-${unit}";
-          Restart = "on-failure";
+          # Not on-failure: when Docker restarts, a container that exits cleanly
+          # must come back too. `systemctl stop` still stops the unit.
+          Restart = "always";
           RestartSec = "10s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -118,14 +120,15 @@ let
         };
       };
 
-      run = unit: ''
+      # `image` is an argument: the worker runs the web container's image ID.
+      run = unit: image: ''
         ${dockerBin} run \
           --name ${name}-${unit} \
           --network host \
           --env-file ${environmentFile} \
           --env RAILS_ENV=${railsEnv} \
           ${envArgs extraEnv}--restart no \
-          ${lib.escapeShellArg image}'';
+          ${image}'';
     in
     {
       # ── Web (Rails) ─────────────────────────────────────────────────────────
@@ -140,7 +143,7 @@ let
           # Same command as the image's CMD, on the loopback port. The
           # entrypoint matches `./bin/rails server` and migrates first.
           ExecStart = pkgs.writeShellScript "${name}-web-start" ''
-            exec ${run "web"} \
+            exec ${run "web" (lib.escapeShellArg image)} \
               ./bin/rails server -b 127.0.0.1 -p ${toString port}
           '';
         };
@@ -158,10 +161,12 @@ let
         ];
         # `systemctl restart <name>-web` restarts the worker too, after the
         # web server, so both run the same image.
-        partOf = [ "${name}-web.service" ];
+        partOf = [
+          "docker.service"
+          "${name}-web.service"
+        ];
         serviceConfig = {
           ExecStartPre = [
-            pull
             "-${dockerBin} stop ${name}-worker"
             "-${dockerBin} rm ${name}-worker"
             (pkgs.writeShellScript "${name}-wait-for-web" ''
@@ -172,8 +177,12 @@ let
               done
             '')
           ];
+          # The image ID of the running web container, so web and worker run
+          # the same build even when `main` moved since the web unit started.
           ExecStart = pkgs.writeShellScript "${name}-worker-start" ''
-            exec ${run "worker"} \
+            set -e
+            image="$(${dockerBin} inspect -f '{{.Image}}' ${name}-web)"
+            exec ${run "worker" "\"$image\""} \
               bundle exec good_job start
           '';
         };
@@ -239,45 +248,11 @@ in
       '';
     };
 
-    traefik = {
-      enable = lib.mkEnableOption ''
-        a Traefik file-provider fragment (/etc/traefik/conf.d/quilt.toml) that
-        routes `hosts` to the web server
-      '';
-
-      hosts = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "quilt.patchworklabs.org" ];
-        description = "Hostnames routed to the web server (router `quilt`).";
-      };
-
-      certResolver = lib.mkOption {
-        type = lib.types.str;
-        default = "cloudflare";
-        description = "Name of a cert resolver defined in the host's Traefik static config.";
-      };
-
-      middlewares = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "hsts" ];
-        description = "Middlewares, by name, defined elsewhere in the same file provider.";
-      };
-    };
-
     staging = {
       enable = lib.mkEnableOption ''
         a Quilt staging instance (quilt-staging-web and quilt-staging-worker,
         RAILS_ENV=staging, own port, image and env file) alongside production
       '';
-
-      hosts = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
-        default = [ "quilt-staging.patchworklabs.org" ];
-        description = ''
-          Hostnames routed to the staging web server (router
-          `quilt-staging`). Used only when `traefik.enable` is set.
-        '';
-      };
 
       port = lib.mkOption {
         type = lib.types.port;
@@ -348,41 +323,6 @@ in
           extraEnv
           ;
       }))
-
-      # ── Traefik ───────────────────────────────────────────────────────────────
-      # Router and service `quilt` for production, `quilt-staging` for staging.
-      (lib.mkIf cfg.traefik.enable {
-        environment.etc."traefik/conf.d/quilt.toml".source =
-          let
-            router = hosts: service: {
-              rule = lib.concatMapStringsSep " || " (h: "Host(`${h}`)") hosts;
-              entryPoints = [ "websecure" ];
-              tls.certResolver = cfg.traefik.certResolver;
-              inherit (cfg.traefik) middlewares;
-              inherit service;
-            };
-            backend = port: {
-              loadBalancer.servers = [ { url = "http://127.0.0.1:${toString port}"; } ];
-            };
-            withStaging = cfg.staging.enable && cfg.staging.hosts != [ ];
-          in
-          (pkgs.formats.toml { }).generate "quilt.toml" {
-            http = {
-              routers = {
-                quilt = router cfg.traefik.hosts "quilt";
-              }
-              // lib.optionalAttrs withStaging {
-                quilt-staging = router cfg.staging.hosts "quilt-staging";
-              };
-              services = {
-                quilt = backend cfg.port;
-              }
-              // lib.optionalAttrs withStaging {
-                quilt-staging = backend cfg.staging.port;
-              };
-            };
-          };
-      })
     ]
   );
 }

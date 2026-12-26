@@ -6,7 +6,7 @@ This root manages the Patchwork NixOS VMs on the Proxmox node `pve01`. It uses t
 
 | Host | VMID | Address | Memory |
 |---|---|---|---|
-| `warp` | 356 | 10.90.3.56 | 6 GB |
+| `warp` | 356 | 10.90.3.56 | 2 GB |
 | `skein` | 355 | 10.90.3.55 | 4 GB |
 | `seam` | 357 | 10.90.3.57 | 2 GB |
 | `hem` | 358 | 10.90.3.58 | 2 GB |
@@ -34,7 +34,7 @@ Cores and disk sizes in `variables.tf` are starting values. Check them before th
 
 | Host | VMID | Address | Memory | Cores | Disk |
 |---|---|---|---|---|---|
-| `spool` | 359 | 10.90.3.59 | 8 GB | 2 | 60 GB |
+| `spool` | 359 | 10.90.3.59 | 4 GB | 2 | 60 GB |
 
 - OVMF (UEFI) with pre-enrolled Secure Boot keys, a TPM 2.0 state disk, machine `q35`, OS type `win11` (Windows 11 and Server 2022/2025).
 - The disk is `sata0` and the NIC is `e1000e`. The Windows installer has drivers for both, so you do not need the virtio-win ISO.
@@ -89,7 +89,7 @@ flowchart LR
 - It sets the computer name `SPOOL` and the time zone "Eastern Standard Time".
 - It sets the static address 10.90.3.59/24, the gateway and the DNS servers on the NIC `Ethernet`. If that NIC name is wrong, `spool-setup.ps1` sets the address on the first connected NIC.
 - It turns on RDP with NLA off and TLS on (`ad/TIERING.md`, decision 3).
-- It keeps the built-in "Remote Desktop" firewall rules off. It adds one rule, `Spool-RDP-VPN`: TCP 3389 only from 10.100.79.0/24, the Patchwork VPN clients.
+- It keeps the built-in "Remote Desktop" firewall rules off. It adds one rule, `Spool-RDP-VPN`: TCP 3389 only from the Patchwork VPN clients (10.100.79.0/24, and 10.92.3.20 after the NAT on thimble) and the home Jasper network (10.30.3.0/24).
 - It stops the Print Spooler service and disables it.
 - It installs the RSAT AD DS tools (with the AD PowerShell module) and GPMC: `Install-WindowsFeature RSAT-AD-Tools, GPMC -IncludeAllSubFeature`.
 - It logs on once as the local Administrator to run `spool-setup.ps1`. The script turns off the automatic logon, deletes the cached answer files, and restarts the VM.
@@ -97,7 +97,7 @@ flowchart LR
 
 The log is `C:\Windows\Temp\spool-setup.log`. The file `C:\Windows\Temp\spool-setup.done` shows that the script finished.
 
-`ad/TIERING.md` limits RDP to Jasper's VPN address. The default allows the VPN client subnet. To allow one address only, build the ISO with `RDP_ALLOWED=10.100.79.<n>/32`, or change the rule later.
+`ad/TIERING.md` limits RDP to the Patchwork VPN and the home Jasper network. To allow other addresses, build the ISO with a comma-separated `RDP_ALLOWED`, or change the rule later.
 
 #### The local Administrator password
 
@@ -150,8 +150,8 @@ Keep the ISO on the node only during the install. Delete `spool/out/` after the 
 #### Check the install
 
 - The VM runs: `qm status 359` on pve01, or the Proxmox UI.
-- Port 3389 answers from the VPN: `nc -vz 10.90.3.59 3389` on remus, with the VPN on.
-- From an address outside 10.100.79.0/24, port 3389 must not answer.
+- Port 3389 answers from the VPN and from the home Jasper network: `nc -vz 10.90.3.59 3389` on remus.
+- From any other network, port 3389 must not answer.
 - The Proxmox console shows the logon screen of `SPOOL`.
 
 #### Join the domain
@@ -286,7 +286,7 @@ The old resource `proxmox_virtual_environment_download_file.nixos_installer` is 
 
 ## Existing VMs
 
-skein, seam and warp are in the state. warp was created with `qm` and then imported. Only hem still has a commented `import` block in `main.tf`. If a VM exists before its first apply, uncomment its `import` block before the first plan. Then run the plan. The plan must show no destroy. The provider can show small differences in disk or NIC settings. Adjust the map or the resource until the plan is clean.
+If a VM exists before its first apply, add an `import` block for it to `main.tf` before the first plan (`to = proxmox_virtual_environment_vm.nixos["<name>"]`, `id = "<node>/<vmid>"`). Then run the plan. The plan must show no destroy. The provider can show small differences in disk or NIC settings. Adjust the map or the resource until the plan is clean.
 
 The resource has `prevent_destroy`. It ignores the CD-ROM, the boot order, the power state, the description and the tags. You detach the ISO after the install, and Terraform leaves it alone.
 
@@ -295,7 +295,7 @@ The resource has `prevent_destroy`. It ignores the CD-ROM, the boot order, the p
 1. Add the host to `hosts` in `flake.nix`.
 2. Add the host to `linuxHosts` in `ad/org.json`.
 3. Add an entry to the `vms` map in `variables.tf`.
-4. Add a commented `import` block if the VM already exists.
+4. Add an `import` block if the VM already exists. See "Existing VMs".
 5. Plan, apply, then install with nixos-anywhere from the installer ISO. See "Install a host" in the root `README.md`.
 
 ## Memory warning

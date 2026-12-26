@@ -23,13 +23,13 @@ needs_elevation() {
 
 grant_state() {
   gcloud beta pam grants describe "$1" --entitlement="$ENT" --location=global \
-    --organization="$ORG" --format="value(state)" 2>/dev/null
+    --organization="$ORG" --format="value(state)"
 }
 
 if needs_elevation "${1:-}"; then
   # Reuse any open grant (active or still activating) instead of requesting a new one.
   open_grant="$(gcloud beta pam grants list --entitlement="$ENT" --location=global \
-    --organization="$ORG" --format="value(name.basename(),state,requester)" 2>/dev/null \
+    --organization="$ORG" --format="value(name.basename(),state,requester)" \
     | awk -v me="$ME" '$3 == me && ($2 == "ACTIVE" || $2 == "ACTIVATING" || $2 == "SCHEDULED") { print $1; exit }')"
 
   if [[ -n "$open_grant" ]]; then
@@ -42,7 +42,7 @@ if needs_elevation "${1:-}"; then
     fi
     grant="$(gcloud beta pam grants create --entitlement="$ENT" --location=global \
       --organization="$ORG" --requested-duration="$DURATION" \
-      --justification="terraform $*: $reason" --format="value(name.basename())" 2>/dev/null)"
+      --justification="terraform $*: $reason" --format="value(name.basename())")"
     echo "Requested $ENT grant $grant"
   fi
 

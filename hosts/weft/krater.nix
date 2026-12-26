@@ -18,20 +18,10 @@
 # weft has no MagicDNS, so `extraHosts` gives the containers hem's tailnet
 # address.
 #
-# Before Krater staging runs (Krater stays off until the env file and the
-# Weave client id both exist, so weft builds and deploys without them).
-# Deploy once with the id empty, and run `systemctl start krater-build` by
-# hand: the first build takes minutes. Then set the id and deploy again:
-#   - secrets/krater-staging-env.age (jsp + weft) and
-#     secrets/central-staging-krater.age (jsp + hem): run
-#     `bin/new-krater-secrets staging`, then deploy hem so the krater role
-#     gets its password
-#   - Krater's app in Weave staging; fill in `weaveClientId` below, and the
-#     client secret and the Slack values in krater-staging-env.age. The Slack
-#     values must come from a separate Slack app in a test workspace, never
-#     from the real Patchwork workspace.
-#   - DNS for the two hostnames below, proxied to alastor (patchworklabsorg/dns)
-# The full checklist is in Krater's docs/dev/production.md.
+# Staging's Slack values come from a separate Slack app in a test workspace,
+# never from the real Patchwork workspace. The deploy order for an instance
+# is in README.md, "Krater on weft"; Krater's own checklist is in its
+# docs/dev/production.md.
 #
 # Krater Compute is on in staging with its own Vast key in
 # secrets/krater-staging-vast-key.age (Krater's docs/compute/README.md). To
@@ -39,31 +29,42 @@
 # rents on Lambda with secrets/krater-staging-lambda-key.age (Krater's
 # docs/compute/lambda.md); compute.lambda.enable = false turns only that off.
 #
+# Partner compute, and jobs from a team's definition file, turn on in staging
+# once secrets/krater-staging-partner-sites.age exists (Krater's
+# docs/compute/partner.md and definition-files.md). The secret is the sites
+# file, JSON. This repo is public: never name a partner, a site or its code
+# here. To make it:
+#   1. In a Krater checkout: uv run python -m krater.partner.sites new
+#      It prints a site's entry and its agent token. Keep the token in
+#      1Password; only the site's agents get it.
+#   2. nix develop, then
+#      cd secrets && agenix -e krater-staging-partner-sites.age
+#      Write {"sites": [<the entry>]}, with the site's timezone and windows.
+#   3. git add the file, commit and merge.
+# After each edit, check on weft that `systemctl status krater-web` is good. A
+# deploy with an error in the file stops there, but a worker that restarts for
+# another reason reads the bad file, and Krater then takes its jobs as gone.
+# To turn both off, delete the .age file once no partner job runs. After the
+# deploy, run `sudo rm /run/krater/partner-sites.json` on weft: agenix leaves a
+# `symlink = false` file behind. To end one site, give its entry "ended": true.
+#
+# Production has the same switch: secrets/krater-partner-sites.age, with
+# entries and tokens of its own, and never staging's. An agent works for one
+# Krater, so a machine moves to production with a new krater_url and token.
+# Krater's `production` branch must have partner compute before that file is
+# merged: an older release has no `krater.partner`, and its settings check
+# then stops each new deploy (the running one goes on). To turn it off, delete
+# the file once no partner job runs, and then /run/krater-prod/partner-sites.json.
+#
 # Project secrets (a member's HF_TOKEN for their jobs) need
 # secrets/krater-staging-project-secrets-key.age: one Fernet key per line,
 # newest first. Make one with
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 # Back it up with the other agenix secrets: losing it loses every stored
 # project secret.
-# Production (patchwork.services.krater-production, names krater-prod-*,
-# ports 3012/3013, the `krater` schema in patchwork_central on skein, Weave
-# production). Turn on production:
-#   1. Krater's app in Weave production exists, and its client id is in
-#      `productionWeaveClientId` below. Fill in the empty keys of
-#      secrets/krater-env.age (`cd secrets && agenix -e krater-env.age`):
-#      KRATER_WEAVE_CLIENT_SECRET, and KRATER_SLACK_BOT_TOKEN and
-#      KRATER_SLACK_SIGNING_SECRET from the real Patchwork Slack app. The file
-#      exists already (bin/new-krater-secrets production), so the build does
-#      not check these: Krater's settings check fails the unit if one is empty.
-#   2. jaspermayone/infra tailscale/policy.hujson: give tag:patchwork-krater
-#      pw-skein:5432 again (the grant and the test lines are in #32's body).
-#   3. Set `enable = true` in ./krater-production.nix. That also puts krater
-#      in `apps` for skein (../central-db-schema.nix) and adds the alastor
-#      routes (../alastor/edge.nix).
-#   4. Deploy skein (the role gets the password in central-prod-krater.age),
-#      then weft once, then `systemctl start krater-prod-build` by hand.
-#   5. DNS: krater and krater-storage, proxied to alastor (patchworklabsorg/dns).
-#   6. Bump patchwork-infra in jaspermayone/infra and deploy alastor.
+#
+# Production is patchwork.services.krater-production: names krater-prod-*, ports
+# 3012/3013, the `krater` schema in patchwork_central on skein, Weave production.
 { config, lib, ... }:
 let
   # Staging: Weave staging (https://weave-staging.patchworklabs.org). The client
@@ -84,11 +85,16 @@ let
   # The secrets that sign Stash's events to Krater, one for each environment.
   # hank loads the same files (../hank/stash.nix).
   stashEventsFile = ../../secrets/stash-krater-events-staging.age;
-  prodStashEventsFile = ../../secrets/stash-krater-events.age;
+  # Partner compute's sites file (see the comment at the top).
+  partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
+  hasPartnerSites = builtins.pathExists partnerSitesFile;
 
   production = import ./krater-production.nix;
   prodEnvFile = ../../secrets/krater-env.age;
   prodEnable = production.enable;
+  # Production's partner sites file (see the comment at the top).
+  prodPartnerSitesFile = ../../secrets/krater-partner-sites.age;
+  hasProdPartnerSites = prodEnable && builtins.pathExists prodPartnerSitesFile;
 
   # The proxies that each append one address to X-Forwarded-For: Cloudflare
   # (the client), Traefik on alastor (Cloudflare's edge) and nginx on weft
@@ -99,13 +105,6 @@ let
 in
 {
   imports = [ ../../modules/krater ];
-
-  assertions = [
-    {
-      assertion = prodEnable -> productionWeaveClientId != "";
-      message = "hosts/weft/krater-production.nix turns Krater production on, but productionWeaveClientId in hosts/weft/krater.nix is empty";
-    }
-  ];
 
   # Recipients are in ../../secrets/secrets.nix (jsp + weft's host key).
   age.secrets = lib.mkMerge [
@@ -149,6 +148,49 @@ in
         mode = "400";
       };
     })
+    (lib.mkIf hasProdPartnerSites {
+      # As staging's, below.
+      krater-partner-sites = {
+        file = prodPartnerSitesFile;
+        path = "/run/krater-prod/partner-sites.json";
+        symlink = false;
+        owner = "999";
+        mode = "400";
+      };
+    })
+    (lib.mkIf hasPartnerSites {
+      # Mounted in Krater's containers, so it belongs to the image's user (uid
+      # 999), and is a real file at a fixed path, not the usual /run/agenix
+      # symlink, whose target changes on each activation. Only root can enter
+      # /run/krater (krater-run-dir, below).
+      krater-staging-partner-sites = {
+        file = partnerSitesFile;
+        path = "/run/krater/partner-sites.json";
+        symlink = false;
+        owner = "999";
+        mode = "400";
+      };
+    })
+  ];
+
+  # agenix would make /run/krater 0755 after a reboot, and it stays so until a
+  # Krater unit starts. Make it root's own before agenix writes the sites file.
+  # The same for production's.
+  system.activationScripts = lib.mkMerge [
+    (lib.mkIf hasPartnerSites {
+      krater-run-dir = {
+        text = "install -d -m 0700 -o root -g root /run/krater";
+        deps = [ "specialfs" ];
+      };
+      agenixInstall.deps = [ "krater-run-dir" ];
+    })
+    (lib.mkIf hasProdPartnerSites {
+      krater-prod-run-dir = {
+        text = "install -d -m 0700 -o root -g root /run/krater-prod";
+        deps = [ "specialfs" ];
+      };
+      agenixInstall.deps = [ "krater-prod-run-dir" ];
+    })
   ];
 
   # The units read their env file only when they start, and the file's path
@@ -172,11 +214,12 @@ in
       in
       {
         krater-prod-storage.restartTriggers = [ hash ];
-        # The portal only, as on staging below.
+        # A new partner sites file replaces the portal and the worker, as on
+        # staging. Storage stays up.
         krater-prod-web.restartTriggers = [
           hash
-          (builtins.hashFile "sha256" prodStashEventsFile)
-        ];
+        ]
+        ++ lib.optional hasProdPartnerSites (builtins.hashFile "sha256" prodPartnerSitesFile);
         krater-prod-worker.restartTriggers = [ hash ];
       }
     ))
@@ -200,7 +243,10 @@ in
         krater-web.restartTriggers = [
           hash
           (builtins.hashFile "sha256" stashEventsFile)
-        ];
+        ]
+        # The same for the partner sites file: a running container keeps the
+        # old one, and krater-web replaces both the portal and the worker.
+        ++ lib.optional hasPartnerSites (builtins.hashFile "sha256" partnerSitesFile);
         krater-worker.restartTriggers = [ hash ];
       }
     ))
@@ -222,15 +268,15 @@ in
     storage.domain = "krater-staging-storage.patchworklabs.org";
     # weft's disk holds the system, two SeaweedFS stores (staging and
     # production), two image repositories (krater, krater-prod) and the shared
-    # BuildKit cache. Staging's store gets at most 16 volumes of 1 GB;
-    # production's gets 50 (below). SeaweedFS gives each bucket 7 volumes on
-    # its first write, so 8 left none for the second bucket: with compute on,
-    # every upload to krater-compute (job outputs, checkpoints, inputs) failed
-    # with a 500 while the screenshot bucket held 7. 16 fits both buckets
-    # (14) with room for one to grow. Cloudflare in front of alastor caps each
+    # BuildKit cache. Staging's store gets at most 150 volumes of 1 GB, for the
+    # checkpoints of tests on several machines; production's gets 250 (below).
+    # Together they leave 100 GB of the 500 GB disk for the rest. Once a store
+    # has all its volumes and they are full, every upload to it fails with a
+    # 500. SeaweedFS gives each bucket 7 volumes on its first write, so never
+    # go below 16 for the two buckets. Cloudflare in front of alastor caps each
     # request body at 100 MB, so one upload through the public hostname cannot
     # be larger than that.
-    storage.maxVolumes = 16;
+    storage.maxVolumes = 150;
 
     # Krater Compute (see the comment at the top), with staging's own Vast key,
     # not production's, for Adam's test runs. The label prefix must be unique
@@ -247,6 +293,11 @@ in
       keyFile = config.age.secrets.krater-staging-lambda-key.path;
       sshKeyName = "krater-staging";
     };
+    # Partner compute, once its secret exists. Definition files wait for it
+    # too: they need a provider that runs SIF files.
+    compute.partnerSitesFile =
+      if hasPartnerSites then config.age.secrets.krater-staging-partner-sites.path else null;
+    compute.definitionFiles = hasPartnerSites;
     # A backup is in 1Password (Patchwork Labs, "Krater staging Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-staging-project-secrets-key.path;
 
@@ -272,6 +323,12 @@ in
       # to production Stash. Stash takes them only while Krater's Weave app
       # allows the `stash` scope; until then they wait in stash_archives.
       KRATER_STASH_URL = "https://stash-staging.patchworklabs.org";
+    }
+    // lib.optionalAttrs hasPartnerSites {
+      # SIFs share the 150 volumes above with the jobs' checkpoints and outputs.
+      # Krater stores an image only while the store stays under 30% (45 GB),
+      # so images can't use up the volumes of the compute bucket.
+      KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "70";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL names hem by its tailnet name
@@ -351,10 +408,12 @@ in
 
     domain = "krater.patchworklabs.org";
     storage.domain = "krater-storage.patchworklabs.org";
-    # At most 50 volumes of 1 GB: room for one project's whole default
-    # storage quota (50 GB) of checkpoints and outputs, plus gallery images.
-    # weft's root filesystem must keep that much free (`df -h /`).
-    storage.maxVolumes = 50;
+    # At most 250 volumes of 1 GB: room for a few projects' whole default
+    # storage quota (50 GB) of checkpoints and outputs, plus gallery images. It
+    # was 50, and one project filled it (2026-12). weft's root filesystem must
+    # hold both stores at their limits and 100 GB for the rest (`df -h /`):
+    # grow the disk before either number.
+    storage.maxVolumes = 250;
 
     # Compute rents on Vast with production's own key, not staging's. The
     # scheduler destroys any instance under this prefix that it does not know,
@@ -362,6 +421,14 @@ in
     compute.enable = true;
     compute.labelPrefix = "krater-prod-";
     compute.vastKeyFile = config.age.secrets.krater-vast-key.path;
+    # Partner compute and teams' definition files, once the secret exists.
+    # Images, models and definition files' SIFs share the 250 volumes above
+    # with checkpoints and outputs. Krater's own defaults hold here: it stores
+    # no more of them once the store is at 60% (150 GB), and models get at most
+    # 40% (100 GB).
+    compute.partnerSitesFile =
+      if hasProdPartnerSites then config.age.secrets.krater-partner-sites.path else null;
+    compute.definitionFiles = hasProdPartnerSites;
     # Fernet keys for project secrets, one per line, newest first. A backup is
     # in 1Password (Patchwork Labs, "Krater production Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-project-secrets-key.path;
@@ -407,9 +474,6 @@ in
       cliClientId = "xp1VXxTDi-rsRWe9PMrmx75CJn3pOryT3j4RlyKzvnc";
     };
 
-    # No CI deploy for production yet: it gets its own key and user
-    # (krater-prod-deploy) when it goes on.
-    deployAuthorizedKeys = [ ];
     traefik.enable = false;
   };
 }

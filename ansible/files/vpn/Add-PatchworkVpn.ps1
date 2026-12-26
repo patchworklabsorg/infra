@@ -7,7 +7,7 @@
     tunnel. ansible/README.md, "VPN", tells how to use and test it.
 
     - No secrets. Windows asks for the user name and the password when you
-      connect. Use the daily account (jasper@patchworklabs.org), not an admin
+      connect. Use the daily account (mayonej@patchworklabs.org), not an admin
       account: accounts in Protected Users cannot use MS-CHAPv2.
     - The IPsec values match proposal 1 of PW-IKE and PW-ESP on thimble:
       AES-256, SHA-256, DH group 14, PFS group 14. Change both sides together.

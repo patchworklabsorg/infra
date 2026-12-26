@@ -36,7 +36,8 @@
 #                 entrypoint runs `db:migrate` before the server starts.
 #   stash-worker  `bundle exec good_job start`. Waits for GET /up on the web
 #                 server (so the migrations ran), and restarts on failure
-#                 until the schema is there. partOf stash-web, so
+#                 until the schema is there. It runs the image of the
+#                 stash-web container and never pulls. partOf stash-web, so
 #                 `systemctl restart stash-web` moves both to a new image.
 #
 # Image: `image` is a full ref. The default tag `main` follows the newest push
@@ -87,7 +88,12 @@ let
 
       common = unit: {
         after = [ "docker.service" ];
-        requires = [ "docker.service" ];
+        # Not `requires`: when Docker fails its first start at boot, `requires`
+        # cancels this unit and nothing starts it again. With `wants` it starts,
+        # fails and retries (Restart below). See patchworklabsorg/infra#140.
+        wants = [ "docker.service" ];
+        # An explicit stop or restart of Docker still stops or restarts this unit.
+        partOf = [ "docker.service" ];
         wantedBy = [ "multi-user.target" ];
         # The worker restarts until the schema exists. Never stop retrying.
         startLimitIntervalSec = 0;
@@ -96,7 +102,9 @@ let
           # The image carries Chromium and LibreOffice: a new layer takes a while.
           TimeoutStartSec = "15min";
           ExecStop = "${dockerBin} stop ${name}-${unit}";
-          Restart = "on-failure";
+          # Not on-failure: when Docker restarts, a container that exits cleanly
+          # must come back too. `systemctl stop` still stops the unit.
+          Restart = "always";
           RestartSec = "10s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -114,7 +122,8 @@ let
         chmod 750 ${lib.escapeShellArg dataDir}
       '';
 
-      run = unit: extraArgs: ''
+      # `image` is an argument: the worker runs the web container's image ID.
+      run = unit: image: extraArgs: ''
         ${dockerBin} run \
           --name ${name}-${unit} \
           --network host \
@@ -126,7 +135,7 @@ let
           --env STASH_STORAGE_PATH=${lib.escapeShellArg dataDir} \
           --volume ${lib.escapeShellArg dataDir}:${lib.escapeShellArg dataDir} \
           ${envArgs extraEnv}${extraArgs}--restart no \
-          ${lib.escapeShellArg image}'';
+          ${image}'';
     in
     {
       # ── Web (Rails) ─────────────────────────────────────────────────────────
@@ -145,7 +154,7 @@ let
           # Same command as the image's CMD, on the loopback port. The
           # entrypoint matches `./bin/rails server` and migrates first.
           ExecStart = pkgs.writeShellScript "${name}-web-start" ''
-            exec ${run "web" ""} \
+            exec ${run "web" (lib.escapeShellArg image) ""} \
               ./bin/rails server -b 127.0.0.1 -p ${toString port}
           '';
         };
@@ -160,10 +169,12 @@ let
           "docker.service"
           "${name}-web.service"
         ];
-        partOf = [ "${name}-web.service" ];
+        partOf = [
+          "docker.service"
+          "${name}-web.service"
+        ];
         serviceConfig = {
           ExecStartPre = [
-            pull
             "-${dockerBin} stop ${name}-worker"
             "-${dockerBin} rm ${name}-worker"
             (pkgs.writeShellScript "${name}-wait-for-web" ''
@@ -174,8 +185,12 @@ let
               done
             '')
           ];
+          # The image ID of the running web container, so web and worker run
+          # the same build even when `main` moved since the web unit started.
           ExecStart = pkgs.writeShellScript "${name}-worker-start" ''
-            exec ${run "worker" "--shm-size 1g --memory ${workerMemory} --memory-swap ${workerMemory} \\\n  "} \
+            set -e
+            image="$(${dockerBin} inspect -f '{{.Image}}' ${name}-web)"
+            exec ${run "worker" "\"$image\"" "--shm-size 1g --memory ${workerMemory} --memory-swap ${workerMemory} \\\n  "} \
               bundle exec good_job start
           '';
         };

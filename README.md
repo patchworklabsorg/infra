@@ -27,11 +27,10 @@ Declarative infrastructure for Patchwork Labs: every Patchwork host, the NixOS m
 | `bin/new-stash-secrets` | Writes the two secrets of Stash staging or production with a new random database password and `SECRET_KEY_BASE`. Prints no value. |
 | `modules/selvage/` | The Selvage service module (web and worker, production and an optional staging instance). |
 | `hosts/twill/selvage.nix` | Selvage production and staging on twill: instance settings and secrets. |
-| `bin/new-selvage-secrets` | Writes Selvage's restricted database password and env file. Reads the existing central password with your age identity. Prints no value. |
-| `bin/new-selvage-staging-secrets` | The same for Selvage staging: the restricted staging password (hem:5433) and the staging env file. Reads the existing central staging password with your age identity. Prints no value. |
+| `bin/new-selvage-secrets` | Writes Selvage's restricted database password and env file, for `staging` or `production`. Reads the existing central password with your age identity. Prints no value. |
 | `bin/new-stash-krater-events-secret` | Writes the secret that signs Stash's events to Krater, for staging or production. Prints no value. |
 | `bin/set-env-secret` | Sets keys in an agenix env file, for example a Weave client id and secret. Asks for each value with the echo off. Prints no value. |
-| `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. Production is off until `hosts/weft/krater-production.nix` turns it on. |
+| `hosts/weft/krater.nix` | Krater staging and production on weft: instance settings and secrets. `hosts/weft/krater-production.nix` is production's switch. |
 | `tests/` | NixOS VM tests. |
 | `secrets/` | agenix secrets. `secrets.nix` lists the recipients of each file. |
 | `ansible/` | Ansible for the Windows hosts and AD: `windows.yml`, `ad.yml`. See `ansible/README.md`. |
@@ -49,7 +48,7 @@ The lab hosts below are NixOS VMs on pve01, VLAN 90 (`patchwork.internal`). alas
 
 | Host | VMID | Address | Memory | Runs |
 |---|---|---|---|---|
-| `warp` | 356 | 10.90.3.56 | 6 GB | Misc: redirects and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. |
+| `warp` | 356 | 10.90.3.56 | 2 GB | Misc: redirects and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. |
 | `skein` | 355 | 10.90.3.55 | 4 GB | `patchwork_central`, prod. Tailnet only. |
 | `seam` | 357 | 10.90.3.57 | 2 GB | `patchwork_central_restricted`, prod. Tailnet only. |
 | `hem` | 358 | 10.90.3.58 | 2 GB | Both staging clusters: central on 5432, restricted on 5433. Quilt staging uses the restricted one. Selvage staging uses both. |
@@ -67,7 +66,7 @@ The Windows hosts are managed by Ansible (`ansible/`):
 | `bobbin` | 312 | 10.90.3.12 | Issuing CA |
 | `shuttle` | 314 | 10.90.3.14 | NPS / RADIUS |
 
-hem, batting and weft are built (2026-10-21 and 2026-10-22). weft has 4 GB and a 40 GB disk, because Krater builds its image on the host and runs SeaweedFS.
+hem, batting and weft are built (2026-10-21 and 2026-10-22). weft has 4 GB and a 500 GB disk, because Krater builds its image on the host and runs SeaweedFS.
 
 ```mermaid
 flowchart LR
@@ -204,7 +203,7 @@ alastor also rebuilds itself at 04:00 from `jaspermayone/infra` `main`. It uses 
 
 ## Krater on weft
 
-Krater staging runs on weft. Krater production is configured on weft too, and its secrets exist, but it is off until `hosts/weft/krater-production.nix` turns it on (the checklist is in `hosts/weft/krater.nix`). weft is its own VM, so the people who run Krater cannot read the other apps' secrets. alastor routes `krater-staging.patchworklabs.org` and `krater-staging-storage.patchworklabs.org` to nginx on weft over the tailnet (`nixosModules.edge-alastor`).
+Krater staging and production run on weft. `hosts/weft/krater-production.nix` is production's switch. weft is its own VM, so the people who run Krater cannot read the other apps' secrets. alastor routes `krater-staging.patchworklabs.org` and `krater-staging-storage.patchworklabs.org` to nginx on weft over the tailnet (`nixosModules.edge-alastor`).
 
 Krater has no registry image. `krater-build` fetches one commit of `patchworklabsorg/krater` and builds it on weft with the repo's own Dockerfile. A deploy writes the commit to `/var/lib/krater/source-rev`, then runs `systemctl start krater-build` (the running site keeps serving) and `systemctl restart krater-web`. Under blue/green (staging and production), the old site and the old `krater-worker` keep running until the new release is healthy. Production is the same with `krater-prod` in place of `krater` (`/var/lib/krater-prod/source-rev`, `krater-prod-build`, `krater-prod-web`). So Krater releases do not need a change here. Only the module and its settings do. Staging does this by itself for each commit on Krater's `main` (`krater-follow`, see "Deploys from main").
 
@@ -215,6 +214,15 @@ Staging deploys itself. The `Deploy` workflow in `patchworklabsorg/krater` runs 
 Krater staging's database is its schema `krater` in `patchwork_central` on hem (port 5432), like the other central apps. The module runs no Postgres of its own. weft reaches hem over the tailnet (`tag:patchwork-krater` to hem:5432). Sign-in is Weave staging.
 
 Before Krater staging runs: `bin/new-krater-secrets staging` (writes `krater-staging-env.age` and `central-staging-krater.age`), hem deployed with Krater's role password, Krater's app in Weave staging (client id in `hosts/weft/krater.nix`, client secret and Slack values in `krater-staging-env.age`), and DNS for its two hostnames (`krater-staging`, `krater-staging-storage`, proxied to alastor). Krater's compute stays off, so no Vast key is needed. Krater's `docs/dev/production.md` has the full checklist.
+
+To set production up again, for example on a new database host, keep this order:
+
+1. Fill in the empty keys of `krater-env.age` (`bin/new-krater-secrets production` makes the file). Krater does not start while one is empty.
+2. Give `tag:patchwork-krater` port 5432 of the database host in `jaspermayone/infra` `tailscale/policy.hujson`.
+3. Deploy the database host, so that Krater's role gets its password.
+4. Deploy weft, then run `systemctl start krater-prod-build` by hand.
+5. Add DNS for `krater` and `krater-storage`, proxied to alastor.
+6. Bump `patchwork-infra` in `jaspermayone/infra` and deploy alastor for the routes.
 
 ## Stash events to Krater
 
@@ -249,7 +257,7 @@ A change to the Stash side restarts Stash web and worker. The start pulls the ne
 
 | Item | Value |
 |---|---|
-| URL | `https://quilt.patchworklabs.org` (Traefik router `quilt`, option `traefik.hosts`) |
+| URL | `https://quilt.patchworklabs.org` |
 | Units | `quilt-web` (`./bin/rails server` on `127.0.0.1:3005`, migrates on start) and `quilt-worker` (`bundle exec good_job start`) |
 | Image | `ghcr.io/patchworklabsorg/quilt:main` (option `image`). Pin it to `:<sha>` for a known build. |
 | Database | `patchwork_central_restricted` on seam, role and schema `quilt`, over the tailnet |
@@ -383,7 +391,7 @@ Do the steps in this order. Steps 5 to 11 are on this repo's branch, before the 
 6. Create and install the VM: `bin/install-host twill`.
 7. On twill, join the tailnet with both tags: `sudo tailscale up --advertise-tags=tag:patchwork,tag:patchwork-selvage`.
 8. Get the host key: `ssh-keyscan -t ed25519 10.90.3.63`. Add it as `twill` in `secrets/secrets.nix`. Add `twill` to `selvage-env.age`, `selvage-ghcr-token.age` and `ad-join.age`. Remove the "not built yet" notes.
-9. Write the secrets: `nix develop -c bin/new-selvage-secrets`. It writes `restricted-prod-selvage.age`, `selvage-env.age` and `selvage-ghcr-token.age`. It decrypts `central-prod-selvage.age` and `quilt-ghcr-token.age` with your age identity (`~/.ssh/id_ed25519`, or `AGE_IDENTITY`).
+9. Write the secrets: `nix develop -c bin/new-selvage-secrets production`. It writes `restricted-prod-selvage.age`, `selvage-env.age` and `selvage-ghcr-token.age`. It decrypts `central-prod-selvage.age` and `quilt-ghcr-token.age` with your age identity (`~/.ssh/id_ed25519`, or `AGE_IDENTITY`).
 10. Re-encrypt only `ad-join.age`, so that twill can decrypt it. Do not run `agenix -r`: it re-encrypts every file, and the hash-based restart triggers then restart Stash and Krater with no change.
 
     ```bash
@@ -450,7 +458,7 @@ Do "Selvage on twill" first: twill must exist, with its host key in `secrets/sec
 4. In the staging Slack workspace, create the staging Slack app. Use `config/slack_manifest.yml` of the selvage repo, with each `selvage.patchworklabs.org` changed to `selvage-staging.patchworklabs.org`. Install it in the staging workspace. The workspace is Enterprise Grid, so `admin.*` scopes exist there. Do not add them: production does not have them. See `docs/deploy.md` in the selvage repo.
 5. In Weave staging (`https://weave-staging.patchworklabs.org`), register Selvage as a confidential app with the redirect URI `https://selvage-staging.patchworklabs.org/auth/callback` and the same scopes as the production Selvage app.
 6. Add `twill` to `selvage-staging-env.age` in `secrets/secrets.nix`, if it is not there yet.
-7. Write the secrets: `nix develop -c bin/new-selvage-staging-secrets`. It writes `restricted-staging-selvage.age` and `selvage-staging-env.age`. It decrypts `central-staging-selvage.age` with your age identity (`~/.ssh/id_ed25519`, or `AGE_IDENTITY`). To put the staging Slack and Weave values in at once, export them first with a `STAGING_` prefix (`STAGING_SLACK_BOT_TOKEN`, `STAGING_WEAVE_CLIENT_ID`, ...). The script reads only the prefixed names, so production values left in the shell do not leak into staging.
+7. Write the secrets: `nix develop -c bin/new-selvage-secrets staging`. It writes `restricted-staging-selvage.age` and `selvage-staging-env.age`. It decrypts `central-staging-selvage.age` with your age identity (`~/.ssh/id_ed25519`, or `AGE_IDENTITY`). To put the staging Slack and Weave values in at once, export them first with a `STAGING_` prefix (`STAGING_SLACK_BOT_TOKEN`, `STAGING_WEAVE_CLIENT_ID`, ...). The script reads only the prefixed names, so production values left in the shell do not leak into staging.
 8. Fill in the values that are still missing: `bin/set-env-secret selvage-staging-env.age SLACK_SIGNING_SECRET SLACK_BOT_TOKEN SLACK_ADMIN_TOKEN WEAVE_CLIENT_ID WEAVE_CLIENT_SECRET SELVAGE_AUDIT_CHANNEL`.
 9. Commit the `.age` files, and merge after CI passes. hem sets the password of the role `selvage` on 5433, and twill starts Selvage staging. Do not run `agenix -r`: the new files already have their recipients.
 10. On hem, make sure that `central-db-setup` does not log "no password file for selvage": `sudo nixos-container run restricted-staging -- journalctl -u central-db-setup -b -n 30`. Read only the lines after the deploy: earlier runs logged that line before the file existed.

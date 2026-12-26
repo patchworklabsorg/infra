@@ -151,10 +151,7 @@ let
       extraEnv ? { },
       extraHosts ? { },
       volumes ? [ ],
-      dbRoles ? {
-        enable = false;
-        lockSuperuser = false;
-      },
+      dbRoles,
     }:
     let
       network = name;
@@ -203,16 +200,26 @@ let
       # get the mounts (the AD bind password is one of them).
       extraRunArgs = runArgs { inherit extraHosts volumes; };
     in
+    # No unit here has `requires`: when Docker fails its first start at boot,
+    # `requires` cancels the unit and nothing starts it again. With `wants` each
+    # unit starts, fails and retries (Restart) until what it needs is there.
+    # `partOf` keeps the other half of `requires`: an explicit stop or restart of
+    # Docker, the network, the database or Redis still reaches the units that use
+    # it. See patchworklabsorg/infra#140.
     {
       # ── Docker network ────────────────────────────────────────────────────────
       systemd.services."${name}-network" = {
         description = "Create ${name} Docker network";
         after = [ "docker.service" ];
-        requires = [ "docker.service" ];
+        wants = [ "docker.service" ];
+        partOf = [ "docker.service" ];
         wantedBy = [ "multi-user.target" ];
+        startLimitIntervalSec = 0;
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
+          Restart = "on-failure";
+          RestartSec = "10s";
           StateDirectory = "${name} ${name}/db ${name}/redis";
           StateDirectoryMode = "0755";
           ExecStart = pkgs.writeShellScript "${name}-network-create" ''
@@ -229,11 +236,16 @@ let
           "docker.service"
           "${name}-network.service"
         ];
-        requires = [
+        wants = [
+          "docker.service"
+          "${name}-network.service"
+        ];
+        partOf = [
           "docker.service"
           "${name}-network.service"
         ];
         wantedBy = [ "multi-user.target" ];
+        startLimitIntervalSec = 0;
         serviceConfig = {
           Type = "simple";
           ExecStartPre = [
@@ -250,7 +262,7 @@ let
               redis:7-alpine redis-server --save 60 1 --loglevel warning
           '';
           ExecStop = "${dockerBin} stop ${name}-redis";
-          Restart = "on-failure";
+          Restart = "always";
           RestartSec = "5s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -265,11 +277,16 @@ let
           "docker.service"
           "${name}-network.service"
         ];
-        requires = [
+        wants = [
+          "docker.service"
+          "${name}-network.service"
+        ];
+        partOf = [
           "docker.service"
           "${name}-network.service"
         ];
         wantedBy = [ "multi-user.target" ];
+        startLimitIntervalSec = 0;
         serviceConfig = {
           Type = "simple";
           ExecStartPre = [
@@ -289,7 +306,7 @@ let
               pgvector/pgvector:pg17
           '';
           ExecStop = "${dockerBin} stop ${name}-db";
-          Restart = "on-failure";
+          Restart = "always";
           RestartSec = "10s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -306,13 +323,20 @@ let
           "${name}-db.service"
           "${name}-redis.service"
         ];
-        requires = [
+        wants = [
+          "docker.service"
+          "${name}-network.service"
+          "${name}-db.service"
+          "${name}-redis.service"
+        ];
+        partOf = [
           "docker.service"
           "${name}-network.service"
           "${name}-db.service"
           "${name}-redis.service"
         ];
         wantedBy = [ "multi-user.target" ];
+        startLimitIntervalSec = 0;
         serviceConfig = {
           Type = "simple";
           # ExecStartPre pulls the image and runs db:prepare. A large new image
@@ -396,7 +420,7 @@ let
           '';
 
           ExecStop = "${dockerBin} stop ${name}-web";
-          Restart = "on-failure";
+          Restart = "always";
           RestartSec = "10s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -420,7 +444,7 @@ let
           "${name}-redis.service"
           "${name}-web.service"
         ];
-        requires = [
+        wants = [
           "docker.service"
           "${name}-network.service"
           "${name}-db.service"
@@ -437,8 +461,15 @@ let
         # the units here rather than adding a second restart to CI means the
         # invariant cannot be forgotten, and needs no further sudoers grant for
         # weave-deploy.
-        partOf = [ "${name}-web.service" ];
+        partOf = [
+          "docker.service"
+          "${name}-network.service"
+          "${name}-db.service"
+          "${name}-redis.service"
+          "${name}-web.service"
+        ];
         wantedBy = [ "multi-user.target" ];
+        startLimitIntervalSec = 0;
         serviceConfig = {
           Type = "simple";
           # The worker pulls the same image; see TimeoutStartSec on weave-web.
@@ -491,7 +522,7 @@ let
           '';
 
           ExecStop = "${dockerBin} stop ${name}-worker";
-          Restart = "on-failure";
+          Restart = "always";
           RestartSec = "10s";
           StandardOutput = "journal";
           StandardError = "journal";
@@ -499,6 +530,20 @@ let
         };
       };
     };
+
+  # The same for production and staging.
+  dbRolesOptions = {
+    enable = lib.mkEnableOption ''
+      database roles for this instance: the app signs in as weave_app, not
+      the superuser, and weave_audit owns the console audit tables (see the
+      module header)
+    '';
+    lockSuperuser = lib.mkEnableOption ''
+      no password for the superuser `weave` (step 2 of the rollout in the
+      module header). Needs `enable`. Deploy it with
+      `--auto-rollback false --magic-rollback false`
+    '';
+  };
 in
 {
   options.patchwork.services.weave = {
@@ -530,18 +575,7 @@ in
       '';
     };
 
-    dbRoles = {
-      enable = lib.mkEnableOption ''
-        database roles for this instance: the app signs in as weave_app, not
-        the superuser, and weave_audit owns the console audit tables (see the
-        module header)
-      '';
-      lockSuperuser = lib.mkEnableOption ''
-        no password for the superuser `weave` (step 2 of the rollout in the
-        module header). Needs `enable`. Deploy it with
-        `--auto-rollback false --magic-rollback false`
-      '';
-    };
+    dbRoles = dbRolesOptions;
 
     registryCredentialsFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
@@ -667,18 +701,7 @@ in
         '';
       };
 
-      dbRoles = {
-        enable = lib.mkEnableOption ''
-          database roles for this instance: the app signs in as weave_app, not
-          the superuser, and weave_audit owns the console audit tables (see the
-          module header)
-        '';
-        lockSuperuser = lib.mkEnableOption ''
-          no password for the superuser `weave` (step 2 of the rollout in the
-          module header). Needs `enable`. Deploy it with
-          `--auto-rollback false --magic-rollback false`
-        '';
-      };
+      dbRoles = dbRolesOptions;
 
       volumes = lib.mkOption {
         type = lib.types.listOf lib.types.str;
@@ -717,26 +740,22 @@ in
         security.sudo.extraRules = lib.mkIf (cfg.deployAuthorizedKeys != [ ]) [
           {
             users = [ "weave-deploy" ];
-            commands = [
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-web";
-                options = [ "NOPASSWD" ];
-              }
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-worker";
-                options = [ "NOPASSWD" ];
-              }
-            ]
-            ++ lib.optionals cfg.staging.enable [
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-staging-web";
-                options = [ "NOPASSWD" ];
-              }
-              {
-                command = "/run/current-system/sw/bin/systemctl restart weave-staging-worker";
-                options = [ "NOPASSWD" ];
-              }
-            ];
+            commands =
+              map
+                (unit: {
+                  command = "/run/current-system/sw/bin/systemctl restart ${unit}";
+                  options = [ "NOPASSWD" ];
+                })
+                (
+                  [
+                    "weave-web"
+                    "weave-worker"
+                  ]
+                  ++ lib.optionals cfg.staging.enable [
+                    "weave-staging-web"
+                    "weave-staging-worker"
+                  ]
+                );
           }
         ];
 

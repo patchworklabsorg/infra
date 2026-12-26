@@ -17,7 +17,7 @@
 #
 # Krater Compute is off by default (`compute.enable = false`, KRATER_COMPUTE_MODE=off): Krater launches
 # nothing and needs no Vast key. On, the worker rents with the Vast key (`compute.vastKeyFile`), which only the
-# worker ever sees; rented machines reach the portal at `compute.runnerUrl` (the public portal hostname) and
+# worker ever sees; rented machines reach the portal at its public hostname and
 # the storage hostname. See Krater's docs/compute/.
 #
 # The image: Krater's CI pushes ghcr.io/patchworklabsorg/krater:<sha> for each commit on main (`registry`).
@@ -28,7 +28,7 @@
 #   echo <sha> > /var/lib/krater/source-rev
 #   sudo systemctl start krater-build     # old containers keep serving while this runs
 #   sudo systemctl restart krater-web     # migrates, then starts; krater-worker follows (partOf)
-# krater-web requires krater-build, so a restart alone also builds, but with the site down meanwhile.
+# krater-web starts krater-build, so a restart alone also builds, but with the site down meanwhile.
 #
 # Blue/green (`blueGreen.enable`, on for staging and production): krater-web is then a oneshot that starts each release in
 # the idle slot (containers krater-web-blue on `port`, krater-web-green on `blueGreen.standbyPort`), waits for
@@ -55,7 +55,8 @@
 # `webEnvironmentFiles` adds more env files, to the portal only: a secret shared with another app, such as
 # KRATER_STASH_EVENTS_SECRET (hosts/weft/krater.nix).
 # The image runs as a non-root user, so a root-only agenix file can't be mounted in; the env files are root-only
-# (0600 in /run/krater, 0700), like the rest.
+# (0600 in /run/krater, 0700), like the rest. The one secret that is mounted, `compute.partnerSitesFile` (partner
+# compute; portal, migrations and worker), belongs to the image's user, uid 999.
 #
 # Two instances, from ./instance.nix, so staging and production can run on one host:
 #   patchwork.services.krater             staging: names krater-*, /var/lib/krater, ports 3010/3011

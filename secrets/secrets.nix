@@ -225,8 +225,7 @@ in
   # two names, so that the two apps cannot get different values:
   #   EVENTS_KRATER_SECRET=...        (Stash signs; hosts/hank/stash.nix)
   #   KRATER_STASH_EVENTS_SECRET=...  (Krater checks; hosts/weft/krater.nix)
-  # bin/new-stash-krater-events-secret writes it. Production's file does not
-  # exist yet: the README, "Stash events to Krater", has the steps.
+  # bin/new-stash-krater-events-secret writes it.
   "stash-krater-events-staging.age".publicKeys = [
     jsp
     hank

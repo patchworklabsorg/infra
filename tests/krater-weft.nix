@@ -96,6 +96,7 @@ let
   svc = on.systemd.services;
   stash = hank.config.patchwork.services.stash;
   stashSvc = hank.config.systemd.services;
+  kraterProd = on.patchwork.services.krater-production;
   vhosts = on.services.nginx.virtualHosts;
   edgeToml = edge.environment.etc."traefik/conf.d/patchwork.toml".source;
   checks = {
@@ -198,11 +199,46 @@ let
       && stash.staging.extraEnvironmentFiles == [ "/run/agenix/stash-krater-events-staging" ]
       &&
         on.patchwork.services.krater.webEnvironmentFiles == [ "/run/agenix/stash-krater-events-staging" ];
-    # Until production has its own secret (README, "Stash events to Krater").
-    "no production events yet" =
-      !(stash.extraEnv ? EVENTS_CLIENTS)
-      && stash.extraEnvironmentFiles == [ ]
-      && prod.patchwork.services.krater-production.webEnvironmentFiles == [ ];
+    # The same for production. `on`, not `prod`: `prod` has a placeholder client id.
+    "production Stash sends events to production Krater" =
+      stash.extraEnv.EVENTS_CLIENTS == "krater"
+      && stash.extraEnv.EVENTS_KRATER_CLIENT_ID == kraterProd.weave.clientId
+      && stash.extraEnv.EVENTS_KRATER_URL == "https://${kraterProd.domain}/stash/events";
+    "production Stash and production Krater load the same events secret" =
+      hank.config.age.secrets.stash-krater-events.file == prod.age.secrets.stash-krater-events.file
+      && stash.extraEnvironmentFiles == [ "/run/agenix/stash-krater-events" ]
+      && kraterProd.webEnvironmentFiles == [ "/run/agenix/stash-krater-events" ];
+    # A new secret must reach both sides. A side that does not restart keeps the old one, and
+    # Krater then refuses every event.
+    "a new events secret restarts both sides" =
+      let
+        restartsWith =
+          file: units: lib.all (u: lib.elem (builtins.hashFile "sha256" file) u.restartTriggers) units;
+      in
+      restartsWith ../secrets/stash-krater-events.age [
+        stashSvc.stash-web
+        stashSvc.stash-worker
+        pvc.krater-prod-web
+      ]
+      && restartsWith ../secrets/stash-krater-events-staging.age [
+        stashSvc.stash-staging-web
+        stashSvc.stash-staging-worker
+        svc.krater-web
+      ];
+    # A staging event must never count in production, or the reverse. The hashes catch a copied
+    # file only: the same value encrypted again has another hash.
+    "staging and production share no events setting" =
+      let
+        files = hank.config.age.secrets;
+      in
+      builtins.hashFile "sha256" files.stash-krater-events.file
+      != builtins.hashFile "sha256" files.stash-krater-events-staging.file
+      && lib.intersectLists stash.extraEnvironmentFiles stash.staging.extraEnvironmentFiles == [ ]
+      &&
+        lib.intersectLists kraterProd.webEnvironmentFiles on.patchwork.services.krater.webEnvironmentFiles
+        == [ ]
+      && stash.extraEnv.EVENTS_KRATER_CLIENT_ID != stash.staging.extraEnv.EVENTS_KRATER_CLIENT_ID
+      && stash.extraEnv.EVENTS_KRATER_URL != stash.staging.extraEnv.EVENTS_KRATER_URL;
     "staging shows the staging marker" = on.patchwork.services.krater.extraEnv.KRATER_STAGING == "true";
     "production has no staging marker" =
       !(prod.patchwork.services.krater-production.extraEnv ? KRATER_STAGING);
@@ -390,6 +426,32 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'http://127.0.0.1:$(port_of "$1")/healthz' "$converge"
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
+  # Each instance's Stash events secret goes into its own portal's env, and into nothing else of Krater's.
+  stagingEvents=/run/agenix/stash-krater-events-staging
+  prodEvents=/run/agenix/stash-krater-events
+  portal_events() { # <converge script> <prefix> <its events file>
+    webenv=$(grep -oE "/nix/store/[^ ]+-$2-web-env" "$1")
+    test "$(grep -F stash-krater-events "$webenv")" = "grep -E '^KRATER_' $3"
+    absent stash-krater-events "$1"
+  }
+  portal_events "$converge" krater "$stagingEvents"
+  portal_events ${pvc.krater-prod-web.serviceConfig.ExecStart} krater-prod "$prodEvents"
+  for f in ${
+    lib.concatMapStringsSep " "
+      (
+        w:
+        toString (
+          lib.filter (lib.hasPrefix "/nix/store/") (lib.toList w.serviceConfig.ExecStartPre)
+          ++ [ w.serviceConfig.ExecStart ]
+        )
+      )
+      [
+        svc.krater-worker
+        pvc.krater-prod-worker
+      ]
+  }; do
+    absent stash-krater-events "$f"
+  done
   # The CI deploy command puts source-rev back when the release does not start or the worker does not come up.
   deploy=${lib.elemAt (lib.splitString "\"" (lib.head on.users.users.krater-deploy.openssh.authorizedKeys.keys)) 1}
   grep -F 'systemctl restart krater-web || notStarted' "$deploy"
@@ -401,22 +463,18 @@ pkgs.runCommand "krater-weft" { } ''
       pkgs.util-linux
     ]
   }:$PATH bash ${./krater-deploy.sh} "$deploy" ${pvc.krater-prod-follow.serviceConfig.ExecStart}
-  # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
-  events=/run/agenix/stash-krater-events-staging
-  webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")
-  grep -F "grep -E '^KRATER_' $events" "$webenv"
-  absent "$events" "$converge"
-  absent "$events" ${svc.krater-worker.serviceConfig.ExecStart}
-  for f in ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList svc.krater-worker.serviceConfig.ExecStartPre))}; do
-    absent "$events" "$f"
-  done
-  # Stash staging's web and worker get it, with the plain settings. Production's do not.
+  # Stash's web and worker get the secret and the plain settings of their own environment.
+  stash_events() { # <start script> <main env file> <events file> <Krater host>
+    grep -F -- "--env-file /run/agenix/$2 --env-file $3 " "$1"
+    grep -F -- "--env 'EVENTS_CLIENTS=krater'" "$1"
+    grep -F -- "--env 'EVENTS_KRATER_URL=https://$4/stash/events'" "$1"
+  }
   for f in ${stashSvc.stash-staging-web.serviceConfig.ExecStart} ${stashSvc.stash-staging-worker.serviceConfig.ExecStart}; do
-    grep -F -- "--env-file /run/agenix/stash-staging-env --env-file $events " "$f"
-    grep -F -- "--env 'EVENTS_CLIENTS=krater'" "$f"
+    stash_events "$f" stash-staging-env "$stagingEvents" krater-staging.patchworklabs.org
   done
   for f in ${stashSvc.stash-web.serviceConfig.ExecStart} ${stashSvc.stash-worker.serviceConfig.ExecStart}; do
-    absent krater "$f"
+    stash_events "$f" stash-env "$prodEvents" krater.patchworklabs.org
+    absent staging "$f"
   done
   # The worker moves to a release only once that release is healthy, and before nginx sends it anyone.
   grep -F 'systemctl --no-block try-restart krater-worker.service' "$converge"

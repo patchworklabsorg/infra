@@ -11,6 +11,21 @@ from ansible.parsing.vault import VaultLib, VaultSecret
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+class VaultLoader(yaml.SafeLoader):
+    """Reads Ansible's own tags (!vault, !unsafe) as (tag, value), so a changed tag is a difference."""
+
+
+def _tagged(loader, tag, node):
+    if isinstance(node, yaml.MappingNode):
+        return tag, loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return tag, loader.construct_sequence(node, deep=True)
+    return tag, loader.construct_scalar(node)
+
+
+VaultLoader.add_multi_constructor("!", _tagged)
+
+
 def replace_key(plain, key, line):
     """Replace the entry of a top-level key with `line`. None when the key is absent.
 
@@ -25,8 +40,8 @@ def replace_key(plain, key, line):
 def check_vault(old, new, key, value):
     """Stop unless `new` is `old` with only `key` changed. Never prints YAML errors: they quote the vault."""
     try:
-        want = {**(yaml.safe_load(old) or {}), key: value}
-        ok = yaml.safe_load(new) == want
+        want = {**(yaml.load(old, VaultLoader) or {}), key: value}
+        ok = yaml.load(new, VaultLoader) == want
     except (yaml.YAMLError, TypeError):
         ok = False
     if not ok:

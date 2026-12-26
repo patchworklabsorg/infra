@@ -78,6 +78,13 @@ class VaultSet(unittest.TestCase):
         out, error = self.run_set("key2: b", ["key"], "new")
         self.assertEqual((out, error), ('key2: b\nkey: "new"\n', None))
 
+    def test_keeps_values_with_an_ansible_tag(self):
+        tagged = "a: !unsafe '{{ x }}'\nb: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\nc: !unsafe [1, 2]\n"
+        out, error = self.run_set(tagged + "key: old\n", ["key"], "new")
+        self.assertEqual((out, error), (tagged + 'key: "new"\n', None))
+        out, error = self.run_set(tagged, ["b"], "new")
+        self.assertEqual((out, error), ("a: !unsafe '{{ x }}'\nb: \"new\"\nc: !unsafe [1, 2]\n", None))
+
     def test_writes_nothing_when_the_result_is_not_the_wanted_vault(self):
         # A comment at column 0 inside the block hides the lines after it.
         plain = "key:\n  a: s3cret\n# note\n  b: s3cret\n"

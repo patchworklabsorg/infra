@@ -67,9 +67,6 @@
     enable = true;
     # Pin to ghcr.io/patchworklabsorg/stash:<sha> once a build is known good.
     image = "ghcr.io/patchworklabsorg/stash:main";
-    # 3005 and 3006 are Quilt prod and staging on batting; 3007 and 3008 are
-    # Stash here. The ports are per host, so this is only for the humans.
-    port = 3007;
     environmentFile = config.age.secrets.stash-env.path;
     dataDir = "/data/stash";
 
@@ -78,8 +75,6 @@
     # `sudo systemctl restart stash-staging-web`.
     staging = {
       enable = true;
-      image = "ghcr.io/patchworklabsorg/stash:main";
-      port = 3008;
       environmentFile = config.age.secrets.stash-staging-env.path;
       extraEnvironmentFiles = [ config.age.secrets.stash-krater-events-staging.path ];
       dataDir = "/data/stash-staging";

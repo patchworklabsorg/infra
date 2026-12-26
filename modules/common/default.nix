@@ -139,8 +139,6 @@ in
         isNormalUser = true;
         shell = pkgs.zsh;
         openssh.authorizedKeys.keys = keys.${name};
-      }
-      // {
         extraGroups =
           lib.optionals (lib.elem name cfg.admins) [
             "wheel"

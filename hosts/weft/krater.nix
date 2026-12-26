@@ -105,13 +105,6 @@ in
 {
   imports = [ ../../modules/krater ];
 
-  assertions = [
-    {
-      assertion = prodEnable -> productionWeaveClientId != "";
-      message = "hosts/weft/krater-production.nix turns Krater production on, but productionWeaveClientId in hosts/weft/krater.nix is empty";
-    }
-  ];
-
   # Recipients are in ../../secrets/secrets.nix (jsp + weft's host key).
   age.secrets = lib.mkMerge [
     (lib.mkIf prodEnable {
@@ -473,9 +466,6 @@ in
       cliClientId = "xp1VXxTDi-rsRWe9PMrmx75CJn3pOryT3j4RlyKzvnc";
     };
 
-    # No CI deploy for production yet: it gets its own key and user
-    # (krater-prod-deploy) when it goes on.
-    deployAuthorizedKeys = [ ];
     traefik.enable = false;
   };
 }

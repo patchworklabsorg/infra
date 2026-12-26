@@ -151,10 +151,7 @@ let
       extraEnv ? { },
       extraHosts ? { },
       volumes ? [ ],
-      dbRoles ? {
-        enable = false;
-        lockSuperuser = false;
-      },
+      dbRoles,
     }:
     let
       network = name;

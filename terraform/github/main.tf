@@ -191,3 +191,36 @@ resource "github_repository_ruleset" "queue" {
     }
   }
 }
+
+# A review by the code owner, for the paths in .github/CODEOWNERS only.
+resource "github_repository_ruleset" "owners" {
+  for_each = local.owner_reviews
+
+  name        = "main: code owners"
+  repository  = github_repository.repo[each.key].name
+  target      = "branch"
+  enforcement = "active"
+
+  bypass_actors {
+    actor_type  = "User"
+    actor_id    = each.value.bypass_user
+    bypass_mode = "exempt" # as in the "main" rulesets
+  }
+
+  conditions {
+    ref_name {
+      include = ["~DEFAULT_BRANCH"]
+      exclude = []
+    }
+  }
+
+  rules {
+    pull_request {
+      allowed_merge_methods           = ["squash"]
+      required_approving_review_count = 0
+      require_code_owner_review       = true
+      # A push after the approval needs a new one.
+      dismiss_stale_reviews_on_push = true
+    }
+  }
+}

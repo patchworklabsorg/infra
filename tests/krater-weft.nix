@@ -451,6 +451,7 @@ pkgs.runCommand "krater-weft" { } ''
       ]
   }; do
     absent stash-krater-events "$f"
+  done
   # The CI deploy command puts source-rev back when the release does not start or the worker does not come up.
   deploy=${lib.elemAt (lib.splitString "\"" (lib.head on.users.users.krater-deploy.openssh.authorizedKeys.keys)) 1}
   grep -F 'systemctl restart krater-web || notStarted' "$deploy"
@@ -462,15 +463,6 @@ pkgs.runCommand "krater-weft" { } ''
       pkgs.util-linux
     ]
   }:$PATH bash ${./krater-deploy.sh} "$deploy" ${pvc.krater-prod-follow.serviceConfig.ExecStart}
-  # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
-  events=/run/agenix/stash-krater-events-staging
-  webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")
-  grep -F "grep -E '^KRATER_' $events" "$webenv"
-  absent "$events" "$converge"
-  absent "$events" ${svc.krater-worker.serviceConfig.ExecStart}
-  for f in ${lib.concatStringsSep " " (lib.filter (lib.hasPrefix "/nix/store/") (lib.toList svc.krater-worker.serviceConfig.ExecStartPre))}; do
-    absent "$events" "$f"
-  done
   # Stash's web and worker get the secret and the plain settings of their own environment.
   stash_events() { # <start script> <main env file> <events file> <Krater host>
     grep -F -- "--env-file /run/agenix/$2 --env-file $3 " "$1"

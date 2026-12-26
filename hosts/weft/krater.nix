@@ -85,6 +85,7 @@ let
   # The secrets that sign Stash's events to Krater, one for each environment.
   # hank loads the same files (../hank/stash.nix).
   stashEventsFile = ../../secrets/stash-krater-events-staging.age;
+  prodStashEventsFile = ../../secrets/stash-krater-events.age;
   # Partner compute's sites file (see the comment at the top).
   partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
   hasPartnerSites = builtins.pathExists partnerSitesFile;
@@ -218,6 +219,7 @@ in
         # staging. Storage stays up.
         krater-prod-web.restartTriggers = [
           hash
+          (builtins.hashFile "sha256" prodStashEventsFile)
         ]
         ++ lib.optional hasProdPartnerSites (builtins.hashFile "sha256" prodPartnerSitesFile);
         krater-prod-worker.restartTriggers = [ hash ];

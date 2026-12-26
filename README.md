@@ -199,7 +199,7 @@ To change Weave on alastor:
 2. In `jaspermayone/infra`, run `nix flake update patchwork-infra`.
 3. Deploy alastor from `jaspermayone/infra` (`deploy .#alastor`).
 
-alastor also rebuilds itself at 04:00 from `jaspermayone/infra` `main`. It uses the revision in that repo's `flake.lock`, so a merge here does nothing on alastor until step 2.
+alastor does not upgrade itself. It uses the revision in that repo's `flake.lock`, so a merge here does nothing on alastor until steps 2 and 3.
 
 ## Krater on weft
 

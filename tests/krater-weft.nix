@@ -284,11 +284,9 @@ let
     "edge pings production while its routes are on" =
       lib.hasInfix "https://krater.patchworklabs.org/healthz/edge" edgeProd.systemd.services.krater-edge-ping.script;
     "switch off: krater only on hem" =
-      !(schemaOff.central.apps ? krater)
-      && schemaOff.central.stagingOnlyApps ? krater;
+      !(schemaOff.central.apps ? krater) && schemaOff.central.stagingOnlyApps ? krater;
     "switch on: krater on skein and on hem" =
-      schemaOn.central.apps ? krater
-      && schemaOn.central.stagingOnlyApps == { };
+      schemaOn.central.apps ? krater && schemaOn.central.stagingOnlyApps == { };
     # skein maps each app in `apps` to secrets/central-prod-<app>.age
     # (hosts/skein/configuration.nix), so with the switch on it loads this file.
     "skein's krater password file exists" = builtins.pathExists ../secrets/central-prod-krater.age;

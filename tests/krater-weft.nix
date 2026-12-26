@@ -133,7 +133,7 @@ let
       && !(lib.elem "krater-web.service" svc.krater-worker.requires)
       && lib.elem "krater-web.service" svc.krater-worker.wants
       # With partOf, a deploy would stop the worker before the new release even starts.
-      && svc.krater-worker.partOf == [ ]
+      && !(lib.elem "krater-web.service" svc.krater-worker.partOf)
       && svc.krater-worker.serviceConfig.TimeoutStopSec == 150;
     # Production deploys the same way, with its own upstream, state directory and ports.
     "production is blue/green" =
@@ -147,7 +147,7 @@ let
       && lib.elem "f /var/lib/krater-prod/nginx-upstream.conf 0644 root root - server 127.0.0.1:3012;" prod.systemd.tmpfiles.rules
       && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires)
       && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants
-      && pvc.krater-prod-worker.partOf == [ ]
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.partOf)
       && pvc.krater-prod-worker.serviceConfig.TimeoutStopSec == 150;
     "storage vhost" =
       vhosts.krater-storage.serverName == "krater-staging-storage.patchworklabs.org"

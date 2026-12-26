@@ -28,7 +28,7 @@
 #   echo <sha> > /var/lib/krater/source-rev
 #   sudo systemctl start krater-build     # old containers keep serving while this runs
 #   sudo systemctl restart krater-web     # migrates, then starts; krater-worker follows (partOf)
-# krater-web requires krater-build, so a restart alone also builds, but with the site down meanwhile.
+# krater-web starts krater-build, so a restart alone also builds, but with the site down meanwhile.
 #
 # Blue/green (`blueGreen.enable`, on for staging and production): krater-web is then a oneshot that starts each release in
 # the idle slot (containers krater-web-blue on `port`, krater-web-green on `blueGreen.standbyPort`), waits for

@@ -37,7 +37,27 @@ let
   ldap = host.age.secrets.weave-ldap;
   # The db:prepare script is the last ExecStartPre of each web unit.
   prepare = name: lib.last svc.${name}.serviceConfig.ExecStartPre;
+  survivesDockerFailure = import ./survives-docker-failure.nix { inherit lib; };
   checks = {
+    "every unit survives a failed Docker start at boot" =
+      lib.all (name: survivesDockerFailure svc.${name})
+        (
+          lib.concatMap
+            (
+              instance:
+              map (unit: "${instance}-${unit}") [
+                "network"
+                "redis"
+                "db"
+                "web"
+                "worker"
+              ]
+            )
+            [
+              "weave"
+              "weave-staging"
+            ]
+        );
     "ldap secret is a real file" = !ldap.symlink;
     "ldap secret is in its own directory" = ldap.path == "/run/weave-staging-ad/bind-password";
     "ldap secret is root-only" = ldap.mode == "400";

@@ -267,32 +267,43 @@ let
 
   # A `docker run` container as a systemd service, in the style of the Weave module: the unit owns the
   # container's lifecycle (`--restart no`, systemd restarts it).
+  #
+  # No unit here has `requires`: when Docker fails its first start at boot, `requires` cancels the unit and
+  # nothing starts it again. With `wants` each unit starts, fails and retries (Restart) until what it needs is
+  # there. `partOf` keeps the other half of `requires`: an explicit stop or restart of a needed unit still
+  # reaches this one. See patchworklabsorg/infra#140. `needs` are the units that get both.
   mkContainer =
     {
       name,
       description,
       after ? [ ],
       wants ? [ ],
-      requires ? [ ],
-      partOf ? [ ],
+      needs ? [ ],
       preStart ? [ ],
       start,
       timeoutStart ? null,
       stopTimeout ? null,
     }:
     {
-      inherit description partOf wants;
+      inherit description;
       after = [
         "docker.service"
         "${prefix}-network.service"
       ]
       ++ after;
-      requires = [
+      wants = [
         "docker.service"
         "${prefix}-network.service"
       ]
-      ++ requires;
+      ++ needs
+      ++ wants;
+      partOf = [
+        "docker.service"
+        "${prefix}-network.service"
+      ]
+      ++ needs;
       wantedBy = [ "multi-user.target" ];
+      startLimitIntervalSec = 0;
       serviceConfig = {
         Type = "simple";
         ExecStartPre = [
@@ -306,7 +317,7 @@ let
             "${dockerBin} stop ${prefix}-${name}"
           else
             "${dockerBin} stop --time ${toString stopTimeout} ${prefix}-${name}";
-        Restart = "on-failure";
+        Restart = "always";
         RestartSec = "10s";
         StandardOutput = "journal";
         StandardError = "journal";
@@ -317,8 +328,8 @@ let
     };
 
   # Pull the image, but start with the local copy when the pull fails and one is
-  # there. A failed start of storage fails web and the worker for good ("Dependency
-  # failed", no retry), so a registry or DNS blip at a switch must not stop it.
+  # there. The portal and the worker cannot use storage while it is down, so a
+  # registry or DNS blip at a switch must not stop it.
   pull =
     image:
     pkgs.writeShellScript "${prefix}-pull" ''
@@ -512,17 +523,31 @@ let
       "${prefix}-storage.service"
       "network-online.target"
     ];
-    wants = [ "network-online.target" ];
-    requires = [
+    # `wants` and `partOf`, not `requires`: see mkContainer.
+    wants = [
+      "network-online.target"
+      "docker.service"
+      "${prefix}-network.service"
+      "${prefix}-build.service"
+      "${prefix}-storage.service"
+    ];
+    partOf = [
       "docker.service"
       "${prefix}-network.service"
       "${prefix}-build.service"
       "${prefix}-storage.service"
     ];
     wantedBy = [ "multi-user.target" ];
+    startLimitIntervalSec = 0;
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
+      # After a reboot the worker waits for this unit to write its env and image. The wait grows to 5 minutes,
+      # because each try of a release that can't start pulls or builds its image and runs the migrations.
+      Restart = "on-failure";
+      RestartSec = "10s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "5min";
       # Waiting for the database, migrations and the new release's start.
       TimeoutStartSec = "15min";
       ExecStart = lib.getExe converge;
@@ -936,11 +961,15 @@ in
         systemd.services."${prefix}-network" = {
           description = "Create the ${prefix} Docker network";
           after = [ "docker.service" ];
-          requires = [ "docker.service" ];
+          wants = [ "docker.service" ];
+          partOf = [ "docker.service" ];
           wantedBy = [ "multi-user.target" ];
+          startLimitIntervalSec = 0;
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
+            Restart = "on-failure";
+            RestartSec = "10s";
             # Not secrets/: StateDirectoryMode is reapplied on every start, and it stays 0700 (tmpfiles
             # rule above).
             StateDirectory = "${prefix} ${prefix}/storage";
@@ -964,8 +993,12 @@ in
             "docker.service"
             "network-online.target"
           ];
-          wants = [ "network-online.target" ];
-          requires = [ "docker.service" ];
+          # No Restart: a deploy needs to see a build fail. ${prefix}-web starts it again on each retry.
+          wants = [
+            "network-online.target"
+            "docker.service"
+          ];
+          partOf = [ "docker.service" ];
           path = [
             pkgs.git
             pkgs.util-linux
@@ -1073,7 +1106,7 @@ in
                 "network-online.target"
               ];
               wants = [ "network-online.target" ];
-              requires = [
+              needs = [
                 "${prefix}-build.service"
                 "${prefix}-storage.service"
               ];
@@ -1157,9 +1190,8 @@ in
           after = [ "${prefix}-web.service" ];
           # Blue/green: a release that fails to start leaves the old one serving, and the worker must
           # come back (on the old image) rather than wait for a web unit that failed.
-          requires = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
+          needs = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
           wants = lib.optional cfg.blueGreen.enable "${prefix}-web.service";
-          partOf = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
           preStart = [ writeWorkerEnv ];
           # Blue/green: time for a scheduler pass or a price check to finish before the worker stops.
           stopTimeout = if cfg.blueGreen.enable then 120 else null;

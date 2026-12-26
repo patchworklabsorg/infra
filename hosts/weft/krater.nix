@@ -19,8 +19,9 @@
 # address.
 #
 # Staging's Slack values come from a separate Slack app in a test workspace,
-# never from the real Patchwork workspace. The setup checklist for an instance
-# is in Krater's docs/dev/production.md.
+# never from the real Patchwork workspace. The deploy order for an instance
+# is in README.md, "Krater on weft"; Krater's own checklist is in its
+# docs/dev/production.md.
 #
 # Krater Compute is on in staging with its own Vast key in
 # secrets/krater-staging-vast-key.age (Krater's docs/compute/README.md). To

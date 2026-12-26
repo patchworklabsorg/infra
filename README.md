@@ -216,6 +216,15 @@ Krater staging's database is its schema `krater` in `patchwork_central` on hem (
 
 Before Krater staging runs: `bin/new-krater-secrets staging` (writes `krater-staging-env.age` and `central-staging-krater.age`), hem deployed with Krater's role password, Krater's app in Weave staging (client id in `hosts/weft/krater.nix`, client secret and Slack values in `krater-staging-env.age`), and DNS for its two hostnames (`krater-staging`, `krater-staging-storage`, proxied to alastor). Krater's compute stays off, so no Vast key is needed. Krater's `docs/dev/production.md` has the full checklist.
 
+To set production up again, for example on a new database host, keep this order:
+
+1. Fill in the empty keys of `krater-env.age` (`bin/new-krater-secrets production` makes the file). Krater does not start while one is empty.
+2. Give `tag:patchwork-krater` port 5432 of the database host in `jaspermayone/infra` `tailscale/policy.hujson`.
+3. Deploy the database host, so that Krater's role gets its password.
+4. Deploy weft, then run `systemctl start krater-prod-build` by hand.
+5. Add DNS for `krater` and `krater-storage`, proxied to alastor.
+6. Bump `patchwork-infra` in `jaspermayone/infra` and deploy alastor for the routes.
+
 ## Stash events to Krater
 
 Stash (hank) sends signed events to Krater (weft) when an archive or a follow changes. The contract is `docs/api.md` in `patchworklabsorg/stash`, "Events". Staging is on. Production is off.

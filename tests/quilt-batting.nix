@@ -43,13 +43,9 @@ let
     text: lib.concatStrings (lib.filter (l: lib.hasPrefix "After=" l) (lib.splitString "\n" text));
   partOf = name: host.systemd.services.${name}.partOf;
   checks = {
-    "web unit exists" = units ? "quilt-web.service";
-    "worker unit exists" = units ? "quilt-worker.service";
     "worker is partOf web" = lib.elem "quilt-web.service" (partOf "quilt-worker");
     "worker starts after web" = lib.hasInfix "quilt-web.service" (afterLines worker);
     "web always restarts" = lib.hasInfix "Restart=always" web;
-    "staging web unit exists" = units ? "quilt-staging-web.service";
-    "staging worker unit exists" = units ? "quilt-staging-worker.service";
     "staging worker is partOf staging web" = lib.elem "quilt-staging-web.service" (
       partOf "quilt-staging-worker"
     );

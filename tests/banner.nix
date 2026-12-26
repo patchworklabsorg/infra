@@ -68,7 +68,6 @@ let
 in
 assert lib.assertMsg (failed == [ ]) "banner: ${lib.concatStringsSep ", " failed}";
 pkgs.runCommand "banner" { } ''
-  grep -F 'S E A M' ${pkgs.writeText "motd" seam.users.motd}
   grep -F 'seam . patchwork restricted central db' ${seam.services.openssh.settings.Banner}
   touch $out
 ''

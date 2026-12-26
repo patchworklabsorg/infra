@@ -81,11 +81,6 @@ dhcp_scopes:
   - scope_id: 10.92.3.0
     exclusions: []
 
-# --- User mail (ad.yml -t user-mail) ------------------------------------------
-# SamAccountName -> mail address. The play fills in the mail attribute only.
-# It does not create accounts. Empty: the tag does nothing.
-ad_user_mail: {}
-
 # --- Tier 0 (ad.yml tiering tags, ad/TIERING.md) --------------------------------
 # Alerts for -t breakglass-alert and -t jit-endpoint. The DCs always write an
 # event to the Application log (sources Patchwork-Alert and Patchwork-JIT).

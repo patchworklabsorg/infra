@@ -1,6 +1,6 @@
 # Runs ad/converge.ps1 against the in-memory directory in ./ActiveDirectory.
 #   pwsh -NoProfile -File tests/ad/run.ps1
-# Exits non-zero on the first failed check.
+# Runs every check, then exits non-zero if one failed.
 param([string]$Converge = (Join-Path $PSScriptRoot '../../ad/converge.ps1'))
 
 Set-StrictMode -Version Latest
@@ -240,6 +240,7 @@ function AssignedSilo([string]$Sam) {
     if ($p) { $p.Value } else { $null }
 }
 Check 'T0-Silo members' ((SiloSams) -eq 'adm_mayonej,BOBBIN$,LOOM$,SHUTTLE$,SPINDLE$')
+Check 'a new silo has no members: no report about an account with an empty DN' ($r.Output -notmatch 'REPORT\s+has access to T0-Silo')
 Check 'silo assigned to each member' (@('adm_mayonej', 'LOOM$', 'SPINDLE$', 'BOBBIN$', 'SHUTTLE$' | Where-Object { (AssignedSilo $_) -ne $silo.DistinguishedName }).Count -eq 0)
 Check 'SPOOL reported, not created' ($r.Output -match 'REPORT\s+SPOOL\$ does not exist, so it is not in T0-Silo' -and -not (Get-ADObject -Filter "SamAccountName -eq 'SPOOL$'"))
 Check 'svc-ansible and Administrator not in the silo' ($null -eq (AssignedSilo 'svc-ansible') -and $null -eq (AssignedSilo 'Administrator'))

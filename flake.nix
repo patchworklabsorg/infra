@@ -246,10 +246,10 @@
             packages = [
               pkgs.opentofu
               pkgs.google-cloud-sdk
-              # agenix -e / -r, and bin/new-quilt-staging-secrets.
+              # agenix -e / -r.
               agenix.packages.${system}.default
               pkgs.openssl
-              # bin/new-stash-secrets encrypts with age itself.
+              # Most bin/new-*-secrets scripts encrypt with age itself.
               pkgs.age
             ];
           };

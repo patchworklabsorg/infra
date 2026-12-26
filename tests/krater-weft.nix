@@ -129,9 +129,12 @@ let
       && lib.elem "f /var/lib/krater/nginx-upstream.conf 0644 root root - server 127.0.0.1:3010;" on.systemd.tmpfiles.rules
       # A release that fails leaves the old one serving; the worker comes back without it.
       && !(lib.elem "krater-web.service" svc.krater-worker.requires)
-      && lib.elem "krater-web.service" svc.krater-worker.wants
+      && !(lib.elem "krater-web.service" svc.krater-worker.wants)
+      && lib.elem "krater-web.service" svc.krater-worker.after
+      && lib.elem "multi-user.target" svc.krater-worker.wantedBy
+      && lib.elem "multi-user.target" svc.krater-web.wantedBy
       # With partOf, a deploy would stop the worker before the new release even starts.
-      && svc.krater-worker.partOf == [ ]
+      && !(lib.elem "krater-web.service" svc.krater-worker.partOf)
       && svc.krater-worker.serviceConfig.TimeoutStopSec == 150;
     # Production deploys the same way, with its own upstream, state directory and ports.
     "production is blue/green" =
@@ -144,8 +147,11 @@ let
       && pvc.krater-prod-web.serviceConfig.RemainAfterExit
       && lib.elem "f /var/lib/krater-prod/nginx-upstream.conf 0644 root root - server 127.0.0.1:3012;" prod.systemd.tmpfiles.rules
       && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.requires)
-      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants
-      && pvc.krater-prod-worker.partOf == [ ]
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.wants)
+      && lib.elem "krater-prod-web.service" pvc.krater-prod-worker.after
+      && lib.elem "multi-user.target" pvc.krater-prod-worker.wantedBy
+      && lib.elem "multi-user.target" pvc.krater-prod-web.wantedBy
+      && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.partOf)
       && pvc.krater-prod-worker.serviceConfig.TimeoutStopSec == 150;
     "storage vhost" =
       vhosts.krater-storage.serverName == "krater-staging-storage.patchworklabs.org"
@@ -384,6 +390,17 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'http://127.0.0.1:$(port_of "$1")/healthz' "$converge"
   grep -F 'systemctl try-reload-or-restart nginx.service' "$converge"
   grep -F 'docker stop --time 30 "krater-web-$old"' "$converge"
+  # The CI deploy command puts source-rev back when the release does not start or the worker does not come up.
+  deploy=${lib.elemAt (lib.splitString "\"" (lib.head on.users.users.krater-deploy.openssh.authorizedKeys.keys)) 1}
+  grep -F 'systemctl restart krater-web || notStarted' "$deploy"
+  test "$(grep . "$deploy" | tail -1)" = notStarted
+  # The same for real, against a fake systemd: production's follow, because it also dumps the database.
+  PATH=${
+    lib.makeBinPath [
+      pkgs.jq
+      pkgs.util-linux
+    ]
+  }:$PATH bash ${./krater-deploy.sh} "$deploy" ${pvc.krater-prod-follow.serviceConfig.ExecStart}
   # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
   events=/run/agenix/stash-krater-events-staging
   webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")

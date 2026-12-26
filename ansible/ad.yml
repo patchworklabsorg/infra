@@ -138,7 +138,11 @@
 
           # 2. Protected Users: list members, flag any service account.
           $pu = @()
-          try { $pu = Get-ADGroupMember -Identity 'Protected Users' | Select-Object -ExpandProperty SamAccountName } catch {}
+          try {
+            $pu = @(Get-ADGroupMember -Identity 'Protected Users' -ErrorAction Stop | Select-Object -ExpandProperty SamAccountName)
+          } catch {
+            $findings += "cannot read Protected Users, so its members were not checked: $($_.Exception.Message)"
+          }
           foreach ($svc in @({{ ad_audit_service_accounts | map('tojson') | join(', ') }})) {
             if ($pu -contains $svc) { $findings += "$svc is in Protected Users (breaks NTLM/WinRM and adcli)" }
           }

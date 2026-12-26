@@ -52,6 +52,17 @@ let
     sys.exit(3 if current - known else 0)
   '';
 
+  # Sets $workerStopped to 1 when an admin stopped the worker, and to nothing otherwise. A deploy leaves such a
+  # worker stopped, so it must not wait for it. `failed` counts too: a worker that crashes is never left in it
+  # (Restart=always, no start limit), only a stop that ends with an error is, and a deploy does not start it
+  # (try-restart). A worker that is `deactivating` is between two runs.
+  readWorkerStopped = ''
+    case "$(${systemctl} show --property ActiveState --value ${prefix}-worker)" in
+      inactive | failed) workerStopped=1 ;;
+      *) workerStopped="" ;;
+    esac
+  '';
+
   # The only command a CI deploy key may run (`restrict,command=` on each key). CI sends one full
   # commit SHA as the ssh command, or `ping` to check that it can log in. No shell, no forwarding.
   systemctl = "${config.systemd.package}/bin/systemctl";
@@ -66,31 +77,78 @@ let
       echo "${prefix}-deploy: send one full 40-character commit SHA" >&2
       exit 2
     fi
-    # A failed build puts the old SHA back. Otherwise the next restart of ${prefix}-web (a reboot, a
-    # host deploy) would build the broken commit again and the site would stay down.
+    # One deploy at a time: ${prefix}-follow takes the same lock. The lock is on source-rev, the one file in
+    # the state directory that this user can open for writing, and it lasts until this script ends.
+    exec 8<> ${revFile}
+    if ! ${pkgs.util-linux}/bin/flock --wait 600 8; then
+      echo "${prefix}-deploy: another deploy is still running" >&2
+      exit 1
+    fi
+    # A failed build or start puts the old SHA back. Otherwise the next restart of ${prefix}-web (a
+    # reboot, a host deploy) would try the broken commit again.
     old=$(cat ${revFile} 2>/dev/null || true)
+    # An empty source-rev means the `rev` fallback.
+    restore() {
+      if [ -n "$old" ]; then
+        echo "$old" > ${revFile}
+      else
+        : > ${revFile}
+      fi
+    }
+    notStarted() {
+      restore
+      echo "${prefix}-deploy: $sha did not start; starting '$old' again" >&2
+      /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web || true
+      exit 1
+    }
     echo "$sha" > ${revFile}
     if ! /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl start ${prefix}-build; then
-      echo "$old" > ${revFile}
+      restore
       echo "${prefix}-deploy: the build of $sha failed; source-rev is back at '$old'" >&2
       exit 1
     fi
-    ${lib.optionalString cfg.blueGreen.enable ''
-      oldWorker=$(${systemctl} show --property InvocationID --value ${prefix}-worker)
-    ''}
-    /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web
-    # krater-worker restarts with krater-web and can still be starting. Blue/green: the old worker can still
-    # be finishing its tasks, so wait for another run of the unit.
+    ${readWorkerStopped}
+    units=${prefix}-web
+    if [ -n "$workerStopped" ]; then
+      echo "${prefix}-deploy: ${prefix}-worker is stopped and stays stopped"
+    else
+      units="$units ${prefix}-worker"
+    fi
+    invocation() { ${systemctl} show --property InvocationID --value "$1"; }
+    oldWorker=$(invocation ${prefix}-worker)
+    # Prints the runs of the units, when each one is active. `systemctl is-active a b` succeeds when only one
+    # is. The worker restarts with ${prefix}-web, and the old one can still be finishing its tasks: it must be
+    # another run.
+    activeRuns() {
+      for unit in $units; do
+        ${systemctl} is-active --quiet "$unit" || return 1
+        run=$(invocation "$unit")
+        if [ "$unit" = ${prefix}-worker ] && [ "$run" = "$oldWorker" ]; then return 1; fi
+        echo "$run"
+      done
+    }
+    /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web || notStarted
+    # The same runs for 10 seconds: a unit that crashes is active for a moment on each try. A worker that
+    # crashes later than that passes.
+    last=""
+    same=0
     for _ in $(seq 1 ${if cfg.blueGreen.enable then "120" else "30"}); do
-      if ${systemctl} is-active --quiet ${prefix}-web ${prefix}-worker${lib.optionalString cfg.blueGreen.enable '' \
-        && [ "$(${systemctl} show --property InvocationID --value ${prefix}-worker)" != "$oldWorker" ]''}; then
-        ${systemctl} is-active ${prefix}-web ${prefix}-worker
+      if ! runs=$(activeRuns); then
+        same=0
+      elif [ "$runs" = "$last" ]; then
+        same=$((same + 1))
+      else
+        last=$runs
+        same=0
+      fi
+      if [ "$same" -ge 5 ]; then
+        echo "${prefix}-deploy: $sha runs ($units)"
         exit 0
       fi
       sleep 2
     done
-    ${systemctl} is-active ${prefix}-web ${prefix}-worker
-    exit 1
+    ${systemctl} is-active $units || true
+    notStarted
   '';
 
   baseUrl = "https://${cfg.domain}";
@@ -265,32 +323,43 @@ let
 
   # A `docker run` container as a systemd service, in the style of the Weave module: the unit owns the
   # container's lifecycle (`--restart no`, systemd restarts it).
+  #
+  # No unit here has `requires`: when Docker fails its first start at boot, `requires` cancels the unit and
+  # nothing starts it again. With `wants` each unit starts, fails and retries (Restart) until what it needs is
+  # there. `partOf` keeps the other half of `requires`: an explicit stop or restart of a needed unit still
+  # reaches this one. See patchworklabsorg/infra#140. `needs` are the units that get both.
   mkContainer =
     {
       name,
       description,
       after ? [ ],
       wants ? [ ],
-      requires ? [ ],
-      partOf ? [ ],
+      needs ? [ ],
       preStart ? [ ],
       start,
       timeoutStart ? null,
       stopTimeout ? null,
     }:
     {
-      inherit description partOf wants;
+      inherit description;
       after = [
         "docker.service"
         "${prefix}-network.service"
       ]
       ++ after;
-      requires = [
+      wants = [
         "docker.service"
         "${prefix}-network.service"
       ]
-      ++ requires;
+      ++ needs
+      ++ wants;
+      partOf = [
+        "docker.service"
+        "${prefix}-network.service"
+      ]
+      ++ needs;
       wantedBy = [ "multi-user.target" ];
+      startLimitIntervalSec = 0;
       serviceConfig = {
         Type = "simple";
         ExecStartPre = [
@@ -304,7 +373,7 @@ let
             "${dockerBin} stop ${prefix}-${name}"
           else
             "${dockerBin} stop --time ${toString stopTimeout} ${prefix}-${name}";
-        Restart = "on-failure";
+        Restart = "always";
         RestartSec = "10s";
         StandardOutput = "journal";
         StandardError = "journal";
@@ -315,8 +384,8 @@ let
     };
 
   # Pull the image, but start with the local copy when the pull fails and one is
-  # there. A failed start of storage fails web and the worker for good ("Dependency
-  # failed", no retry), so a registry or DNS blip at a switch must not stop it.
+  # there. The portal and the worker cannot use storage while it is down, so a
+  # registry or DNS blip at a switch must not stop it.
   pull =
     image:
     pkgs.writeShellScript "${prefix}-pull" ''
@@ -510,17 +579,31 @@ let
       "${prefix}-storage.service"
       "network-online.target"
     ];
-    wants = [ "network-online.target" ];
-    requires = [
+    # `wants` and `partOf`, not `requires`: see mkContainer.
+    wants = [
+      "network-online.target"
+      "docker.service"
+      "${prefix}-network.service"
+      "${prefix}-build.service"
+      "${prefix}-storage.service"
+    ];
+    partOf = [
       "docker.service"
       "${prefix}-network.service"
       "${prefix}-build.service"
       "${prefix}-storage.service"
     ];
     wantedBy = [ "multi-user.target" ];
+    startLimitIntervalSec = 0;
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
+      # After a reboot the worker waits for this unit to write its env and image. The wait grows to 5 minutes,
+      # because each try of a release that can't start pulls or builds its image and runs the migrations.
+      Restart = "on-failure";
+      RestartSec = "10s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "5min";
       # Waiting for the database, migrations and the new release's start.
       TimeoutStartSec = "15min";
       ExecStart = lib.getExe converge;
@@ -750,8 +833,9 @@ in
         default = false;
         description = ''
           Dump the database schema (`schema`) to `dir` with ${prefix}-backup before each follow
-          deploy restarts the portal (which migrates). A failed dump fails the deploy; touch
-          ${stateDir}/skip-backup to deploy once without one. Run a dump by hand with
+          deploy changes source-rev. The portal migrates after the pull or build of the new image, so the
+          dump is older than the migration by that time, and does not have what was written in it. A failed
+          dump fails the deploy; touch ${stateDir}/skip-backup to deploy once without one. Run a dump by hand with
           `systemctl start ${prefix}-backup`. Restore on the database host with
           `pg_restore --clean --if-exists --schema=<schema> -d <database> <file>`. pg_dump is
           PostgreSQL 18, the version of modules/central-db: it refuses a newer server.
@@ -912,11 +996,15 @@ in
         systemd.services."${prefix}-network" = {
           description = "Create the ${prefix} Docker network";
           after = [ "docker.service" ];
-          requires = [ "docker.service" ];
+          wants = [ "docker.service" ];
+          partOf = [ "docker.service" ];
           wantedBy = [ "multi-user.target" ];
+          startLimitIntervalSec = 0;
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
+            Restart = "on-failure";
+            RestartSec = "10s";
             # Not secrets/: StateDirectoryMode is reapplied on every start, and it stays 0700 (tmpfiles
             # rule above).
             StateDirectory = "${prefix} ${prefix}/storage";
@@ -940,8 +1028,12 @@ in
             "docker.service"
             "network-online.target"
           ];
-          wants = [ "network-online.target" ];
-          requires = [ "docker.service" ];
+          # No Restart: a deploy needs to see a build fail. ${prefix}-web starts it again on each retry.
+          wants = [
+            "network-online.target"
+            "docker.service"
+          ];
+          partOf = [ "docker.service" ];
           path = [
             pkgs.git
             pkgs.util-linux
@@ -1049,7 +1141,7 @@ in
                 "network-online.target"
               ];
               wants = [ "network-online.target" ];
-              requires = [
+              needs = [
                 "${prefix}-build.service"
                 "${prefix}-storage.service"
               ];
@@ -1065,7 +1157,6 @@ in
                   fi
                   ${writeAppEnv}
                   ${writeWebEnv}
-                  echo "$image" > ${envDir}/image
 
                   # Check the settings first, so a wrong or missing value in the env file fails the
                   # unit at once with Krater's message, not after a long wait for the database.
@@ -1105,6 +1196,8 @@ in
                       elif [ "$s" = 0 ]; then alembic upgrade head || exit 1
                       else exit "$s"; fi
                       python -m krater.storage.ensure_bucket' sh ${dbIsNewer}
+                  # Last: the worker starts on this image, and needs the migrated schema.
+                  echo "$image" > ${envDir}/image
                 '')
               ];
               start = ''
@@ -1132,10 +1225,10 @@ in
           # the minute's compute scheduler pass never waits behind the slow price-history run.
           after = [ "${prefix}-web.service" ];
           # Blue/green: a release that fails to start leaves the old one serving, and the worker must
-          # come back (on the old image) rather than wait for a web unit that failed.
-          requires = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
-          wants = lib.optional cfg.blueGreen.enable "${prefix}-web.service";
-          partOf = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
+          # come back (on the old image) rather than wait for a web unit that failed. Not even `wants`: it
+          # would start the web unit with each start of the worker, and `after` would wait for its result. At
+          # boot multi-user.target starts both, in the order of `after`.
+          needs = lib.optional (!cfg.blueGreen.enable) "${prefix}-web.service";
           preStart = [ writeWorkerEnv ];
           # Blue/green: time for a scheduler pass or a price check to finish before the worker stops.
           stopTimeout = if cfg.blueGreen.enable then 120 else null;
@@ -1254,6 +1347,12 @@ in
               echo "cannot read the head of ${cfg.follow.branch}" >&2
               exit 1
             fi
+            # One deploy at a time: the CI deploy command takes the same lock.
+            exec 8<> ${revFile}
+            if ! ${pkgs.util-linux}/bin/flock --nonblock 8; then
+              echo "another deploy is running"
+              exit 0
+            fi
             current=$(tr -d '[:space:]' < ${revFile} 2>/dev/null || true)
             if [ "''${current:-${cfg.rev}}" = "$remote" ]; then
               exit 0
@@ -1320,6 +1419,20 @@ in
               fi
             ''}
             echo "deploying $remote (was ''${current:-${cfg.rev}})"
+            ${lib.optionalString cfg.backup.beforeDeploy ''
+              # The dump comes before source-rev changes: ${prefix}-web can start by itself at any time (its
+              # retry, a reboot), and then migrates the database to the release in source-rev. A failed dump
+              # counts as a failed deploy (3 tries). ${skipBackupFile} skips the dump until a build succeeds.
+              skipped=""
+              if [ -e ${skipBackupFile} ]; then
+                skipped=1
+                echo "WARNING: $remote deploys with NO database dump (${skipBackupFile} was set)" >&2
+              elif ! systemctl start ${prefix}-backup; then
+                failed
+                echo "$remote: the database dump failed; not deploying it. To deploy without one: touch ${skipBackupFile}" >&2
+                exit 1
+              fi
+            ''}
             echo "$remote" > ${revFile}
             if ! systemctl start ${prefix}-build; then
               restore
@@ -1328,18 +1441,12 @@ in
               exit 1
             fi
             ${lib.optionalString cfg.backup.beforeDeploy ''
-              # A dump just before the restart, which migrates the database. A failed dump counts
-              # as a failed deploy (3 tries). ${skipBackupFile} skips the dump for one deploy.
-              if [ -e ${skipBackupFile} ]; then
-                rm -f ${skipBackupFile}
-                echo "WARNING: $remote deploys with NO database dump (${skipBackupFile} was set)" >&2
-              elif ! systemctl start ${prefix}-backup; then
-                restore
-                failed
-                echo "$remote: the database dump failed; not deploying it. To deploy without one: touch ${skipBackupFile}" >&2
-                exit 1
-              fi
+              if [ -n "$skipped" ]; then rm -f ${skipBackupFile}; fi
             ''}
+            ${readWorkerStopped}
+            if [ -n "$workerStopped" ]; then
+              echo "${prefix}-worker is stopped and stays stopped"
+            fi
             ${lib.optionalString cfg.blueGreen.enable ''
               oldWorker=$(systemctl show --property InvocationID --value ${prefix}-worker)
             ''}
@@ -1351,7 +1458,7 @@ in
               systemctl restart ${prefix}-web || true
               exit 1
             fi
-            # The worker restarts with web. /healthz/worker answers 200 only while the worker beats, so both
+            # The worker restarts with web, unless it is stopped. /healthz/worker answers 200 only while the worker beats, so both
             # answering 200 means the new version runs.
             ${lib.optionalString cfg.blueGreen.enable ''
               # Blue/green: the slot ${prefix}-web just made the one serving.
@@ -1370,12 +1477,12 @@ in
             for _ in $(seq 1 ${if cfg.blueGreen.enable then "180" else "60"}); do
               sleep 2
               if curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz \
-                && ${
+                && { [ -n "$workerStopped" ] || ${
                   if cfg.blueGreen.enable then
                     "new_worker_beats"
                   else
                     "curl -fsS -o /dev/null http://127.0.0.1:${healthPort}/healthz/worker"
-                }; then
+                }; }; then
                 echo "$remote is live"
                 exit 0
               fi

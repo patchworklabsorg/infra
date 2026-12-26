@@ -186,6 +186,7 @@ Check 'svc-service gets UPN service@patchworklabs.org' ((Get-ADUser -Filter "Sam
 Check 'cj gets the HackBoston domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'cj'" -Properties UserPrincipalName).UserPrincipalName -eq 'cj@hackboston.dev')
 Check 'wei gets the hackathon.help domain from the OU' ((Get-ADUser -Filter "SamAccountName -eq 'wei'" -Properties UserPrincipalName).UserPrincipalName -eq 'wei@hackathon.help')
 Check 'project UPN suffixes added to the forest' ((Get-ADForest).UPNSuffixes -contains 'hackboston.dev' -and (Get-ADForest).UPNSuffixes -contains 'hackathon.help')
+Check 'member UPN suffix added to the forest' ((Get-ADForest).UPNSuffixes -contains 'members.patchworklabs.org')
 Check 'lnx-warp-users created DomainLocal' ((G 'lnx-warp-users').GroupScope -eq 'DomainLocal')
 Check 'lnx-skein-users holds only infra' (((MembersOf 'lnx-skein-users') -join ',') -eq 'infra')
 Check 'lnx-weft-admins holds infra and weft-admins (hostGroupMembers)' ((((MembersOf 'lnx-weft-admins') | Sort-Object) -join ',') -eq 'infra,weft-admins')
@@ -306,6 +307,12 @@ Check 'Weave on the three people OUs: reset, change, unlock, read; nothing else'
             @($a | Where-Object { "$($_.ObjectType)" -eq $changePwGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
             -not ($a | Where-Object { "$($_.ObjectType)" -eq $employeeIdGuid })
         }).Count -eq 3)
+$t = @(AcesFor "OU=Test,OU=Users,$new" 'svc-weave-ldap')
+Check 'Weave on Users/Test: the same four rights as on the people OUs, and no helpdesk right' ($t.Count -eq 4 -and
+    @($t | Where-Object { $_.AccessControlType -eq 'Allow' -and "$($_.InheritedObjectType)" -eq $userGuid -and $_.PropagationFlags -eq 'InheritOnly' }).Count -eq 4 -and
+    @($t | Where-Object { "$($_.ObjectType)" -eq $resetGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
+    @($t | Where-Object { "$($_.ObjectType)" -eq $changePwGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
+    @(AcesFor "OU=Test,OU=Users,$new" 'password-reset').Count -eq 0)
 $membersOU = "OU=Members,OU=Users,$new"
 $m = @(AcesFor $membersOU 'svc-weave-ldap')
 Check 'Weave on Users/Members: create users, passwords, employeeID and its attributes, no delete' ($m.Count -eq 13 -and

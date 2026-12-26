@@ -156,7 +156,7 @@ A Proxmox administrator can read the disk of a DC VM and take `ntds.dit`. The Pr
 
 ### Weave and alastor: Tier 1 (sensitive)
 
-`svc-weave-ldap` can reset the password of, and unlock, each person in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects` and `Users/Members` (see "Weave" in `README.md`). It controls Tier 2. So by the rule above, Weave is Tier 1, and so is everything that controls Weave:
+`svc-weave-ldap` can reset the password of, and unlock, each person in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects`, `Users/Members` and `Users/Test` (see "Weave" in `README.md`). It controls Tier 2. So by the rule above, Weave is Tier 1, and so is everything that controls Weave:
 
 - alastor, the host that runs Weave today. Root on alastor can read `weave-ldap.age` after agenix decrypts it. alastor also terminates public traffic for many other services. A break-in through any of them is a break-in into Weave.
 - The Weave code and its deploy path: write access to `patchworklabsorg/weave`, its CI, and the `weave-deploy` SSH key.
@@ -174,7 +174,7 @@ Rules:
 - Treat alastor as sensitive. Keep the agenix recipients of `weave-ldap.age` to `jsp` and the Weave host.
 - Weave stays on alastor. It is the only Patchwork app there. Every other app gets its own VM.
 - Rotate the `svc-weave-ldap` password when somebody leaves the Weave admins or the recipient list.
-- Watch the DC security log for password resets (event 4724) by `svc-weave-ldap` on accounts outside the people OUs. There must be none.
+- Watch the DC security log for password resets (event 4724) by `svc-weave-ldap` on accounts outside the people OUs, `Users/Members` and `Users/Test`. There must be none.
 
 ## 2. Authentication policy silo for Tier 0
 

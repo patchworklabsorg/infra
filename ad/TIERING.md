@@ -174,7 +174,7 @@ Rules:
 - Treat alastor as sensitive. Keep the agenix recipients of `weave-ldap.age` to `jsp` and the Weave host.
 - Weave stays on alastor. It is the only Patchwork app there. Every other app gets its own VM.
 - Rotate the `svc-weave-ldap` password when somebody leaves the Weave admins or the recipient list.
-- Watch the DC security log for password resets (event 4724) by `svc-weave-ldap` on accounts outside the people OUs. There must be none.
+- Watch the DC security log for password resets (event 4724) by `svc-weave-ldap` on accounts outside the people OUs, `Users/Members` and `Users/Test`. There must be none.
 
 ## 2. Authentication policy silo for Tier 0
 

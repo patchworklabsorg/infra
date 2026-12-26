@@ -310,6 +310,7 @@ $t = @(AcesFor "OU=Test,OU=Users,$new" 'svc-weave-ldap')
 Check 'Weave on Users/Test: the same four rights as on the people OUs, and no helpdesk right' ($t.Count -eq 4 -and
     @($t | Where-Object { $_.AccessControlType -eq 'Allow' -and "$($_.InheritedObjectType)" -eq $userGuid -and $_.PropagationFlags -eq 'InheritOnly' }).Count -eq 4 -and
     @($t | Where-Object { "$($_.ObjectType)" -eq $resetGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
+    @($t | Where-Object { "$($_.ObjectType)" -eq $changePwGuid -and $_.ActiveDirectoryRights -eq 256 }).Count -eq 1 -and
     @(AcesFor "OU=Test,OU=Users,$new" 'password-reset').Count -eq 0)
 $membersOU = "OU=Members,OU=Users,$new"
 $m = @(AcesFor $membersOU 'svc-weave-ldap')

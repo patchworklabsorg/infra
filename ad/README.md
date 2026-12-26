@@ -99,7 +99,8 @@ Each person gets a username made of the last name and the first letter of the fi
 - A name is taken when any user, group or computer in the domain has it as sAMAccountName, in any OU, also `Disabled`. It is also taken when an account has it as a UPN name or an address (`mail`, `proxyAddresses`), when a Workspace group has it as an address, or when `org.json` uses it.
 - Do not give the username of a former person to another person. Old files, logs and mail belong to that name.
 - A username does not change when a person with the same name leaves, or when a member becomes staff.
-- Use only `a-z` and `0-9`. Leave out spaces, hyphens, apostrophes and accents. A sAMAccountName has a limit of 20 characters, so shorten the last name if necessary. Keep the first letter and the number.
+- Use only `a-z` and `0-9`. Write other letters in `a-z` first (`Muñoz` is `munoz`), then leave out spaces, hyphens and apostrophes. A person with one name gets that name, with no first letter. If nothing is left, an admin chooses the name.
+- Use 16 characters at most, with the number. AD permits 20 in a sAMAccountName, and `adm_` needs four. Shorten the last name, and keep the first letter and the number.
 - Admin accounts are `adm_<username>`, service accounts are `svc-<name>` and test accounts are `test-<purpose>`.
 - Accounts that are older than this rule keep their names (`cj`, `daniel`, `logan`, `wei`).
 
@@ -114,7 +115,7 @@ Add an entry to `users` in `org.json`, and add the person to their role groups:
   "title": "Volunteer", "manager": "sidwaa", "weaveId": "PWL5A1B2C3D4" }
 ```
 
-This person logs in as `examples@patchworklabs.org`. See "Usernames" for the name. Leave out `upn`, because it is the same as `sam`. For a person who gets Microsoft 365 mail, add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`.
+This person logs in as `examples@patchworklabs.org`. See "Usernames" for the name. Leave out `upn`, because it is the same as `sam`. For a person who gets Microsoft 365 mail, add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`. Also look in AD for the new name, because Weave can have given it to a member.
 
 `weaveId` is the public id of the person in Weave (the `PWL...` id on the Weave admin page). It is the OIDC `sub`. Build writes it to `employeeID`. Copy the id from Weave. Do not make one up. If the person has no Weave account yet, leave out `weaveId`. Build then reports `<sam> has no weaveId` on each run. `nix flake check` refuses an id that is not `PWL`, one digit and nine upper-case hex digits, and the same id on two people.
 
@@ -288,13 +289,14 @@ Each move is one `Move to ... (a child OU of its OU)` line. Any other difference
 
 Make each temporary account, such as the one for the Weave staging tests, in `Users/Test`. Do not use a people OU or `Users/Members`.
 
-- An admin makes, changes and deletes these accounts by hand. They are not in `org.json`, and Build does not touch them.
+- An admin makes, changes and deletes these accounts by hand. They are not in `org.json` (`nix flake check` refuses them there), and Build does not touch them.
 - Name the account `test-<purpose>`, and write the owner and the end date in its description.
-- Use only a staging Weave id (`SPWL...`) as `employeeID`. Production Weave looks for `PWL...` ids, so it does not find the account.
-- Do not add the account to a group. It then has no access to a host or an app, and it gets the default password policy.
-- Do not add this OU to the scope of Entra Cloud Sync.
+- Use only a staging Weave id (`SPWL...`) as `employeeID`. Production Weave looks for `PWL...` ids, so it does not find the account. Never use the `PWL...` id of a person: production Weave would then link that person to the test account.
+- Do not add the account to a group. It then has no access that needs a group, such as a lab host or the VPN. It is still in Domain Users.
+- The default password policy applies, not `PSO-Staff`. It has a minimum password age of 1 day. Before each password change on the same day, set "change password at next logon", or AD refuses the change for its age.
+- Keep this OU out of Entra Cloud Sync. The sync scope names `Users/Staff` and `Users/Board-Only`. Never set it to `Users` or to an OU above it, because that includes this OU.
 - `svc-weave-ldap` has the same rights here as on the people OUs. `password-reset` has none.
-- Delete the account when the test ends.
+- Delete the account when the test ends, and remove the link in staging Weave. Weave pins the `objectGUID`, so a new account with the same Weave id does not work until the link is removed.
 
 ## Add a sponsored project
 
@@ -428,9 +430,10 @@ A key that is absent is not managed: Build does not clear an `employeeID` that i
 
 ### What Weave must do
 
-- Find the account by `employeeID`. Accept a bind only for an account in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects`, `Users/Members` or `Users/Test`.
+- Find the account by `employeeID`. Accept a bind only for an account in `Users/Staff`, `Users/Board-Only`, `Users/Sponsored-Projects` or `Users/Members`. Staging Weave also accepts `Users/Test`. Weave searches all of `OU=Patchwork` today and has no list of OUs.
 - Limit wrong passwords per account below the AD lockout (`PSO-Staff`: 10 in 15 minutes; default policy: 10 in 15 minutes). Read `badPwdCount` before the bind and stop near the limit. Otherwise anybody on the internet can lock a person out of AD (VPN, sudo, every AD sign-in) through the Weave login page.
-- Give each member a username by the rule in "Usernames". Look for a free name in the whole domain, not only in `Users/Members`. If AD refuses the name because another account got it first, try the next number. An entry in `org.json` that uses the name of a member is a mistake: Build reports it and does not take over the account.
+- Give each member a username by the rule in "Usernames". Look in the whole domain for the name as a sAMAccountName, UPN name, `mail` or `proxyAddresses`: AD itself does not refuse a name that is an alias of another person. If AD refuses the name because another account got it first, try the next number. Weave cannot see Workspace group addresses, or `org.json` entries that Build did not apply yet. Decide how Weave gets these names, and which UPN suffix a member gets, before Weave creates members.
+- Keep a suspended member in `Users/Members`. Build does not take over an account by name there, but it does in `Disabled`.
 - Disable a member. Do not delete one: `svc-weave-ldap` has no delete right.
 - `ganymede-users` has `"manageMembers": false`, but `svc-weave-ldap` has no right on it. An admin manages its members by hand until a later change gives Weave that right.
 

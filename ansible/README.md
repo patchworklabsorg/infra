@@ -45,7 +45,6 @@ These jobs are done by hand and are not in Ansible: AD CS setup and the offline 
 | `roles/` | `windows_base`, `tailscale_windows`. |
 | `bootstrap/Enable-AnsibleWinRM.ps1` | One-time WinRM setup on a new Windows host. |
 | `bin/vault-set` | Sets one key in the vault from stdin. |
-| `bin/vault-import` | One-time copy of the Patchwork values from the personal vault. |
 | `bin/t0-admin` | Asks the `PatchworkT0` endpoint for a just-in-time Domain Admins grant. See "Just-in-time admin". |
 | `files/tiering/` | PowerShell that the Tier 0 tags install on the DCs: `PatchworkAlert` (alert events, optional mail), `PatchworkT0` (JEA module and role capability), `Invoke-BreakGlassAlert.ps1`. |
 | `templates/vyos/` | VyOS configs as `set` commands, with the secrets replaced by vault references. |
@@ -107,22 +106,6 @@ flowchart LR
   Then commit `vault.yml` in `vault/`, push it, and commit the new submodule pointer here.
 
 - To read or edit the whole file: `ansible-vault edit vault/vault.yml`.
-
-### Move the values from the personal vault (once)
-
-`bin/vault-import` reads the personal `jaspermayone/infra` vault and copies the Patchwork values. It prints key names only.
-
-```sh
-bin/vault-import --dry-run   # what it would copy
-bin/vault-import
-```
-
-- It creates `~/.vault-pass-patchwork` with a random password if the file does not exist. Keep a copy in your password manager.
-- It copies `vault_ad_svc_ansible_password` into `vault/vault.yml`. The new names drop the `_patchwork` suffix.
-- It writes the join password to `../secrets/ad-join.age` for the recipients in `secrets/secrets.nix`. It is not in the Ansible vault.
-- It keeps keys and files that exist. Use `--force` to replace them.
-
-Then commit `vault.yml` in `vault/` and `secrets/ad-join.age` here. After that, delete the `_patchwork` keys from the personal vault.
 
 Refer to secrets by name only. Do not print them.
 

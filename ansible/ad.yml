@@ -52,10 +52,6 @@
   hosts: domain_controllers
   gather_facts: false
   vars:
-    # ansible_host is the address in hosts.yml; ad_dcs[0] carries both name and ip.
-    ad_is_primary_dc: >-
-      {{ ansible_host in [ad_dcs[0].ip, ad_dcs[0].name]
-         or inventory_hostname == ad_dcs[0].name.split('.')[0] }}
     # Accounts that must stay OUT of Protected Users for WinRM/NTLM and adcli
     # to work, and that must carry AccountNotDelegated + AES-only (24).
     ad_audit_service_accounts:

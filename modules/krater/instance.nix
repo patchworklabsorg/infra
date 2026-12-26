@@ -137,7 +137,8 @@ let
     # The scheduler destroys unknown instances with this prefix: unique per deployment on one Vast account.
     # Never null here: an assertion requires it when compute is on.
     KRATER_COMPUTE_LABEL_PREFIX = toString cfg.compute.labelPrefix;
-    KRATER_COMPUTE_RUNNER_URL = cfg.compute.runnerUrl;
+    # Rented machines download the runner from here, and it reports here.
+    KRATER_COMPUTE_RUNNER_URL = baseUrl;
   }
   // lib.optionalAttrs (cfg.compute.enable && computeProviders != [ "vast" ]) {
     KRATER_COMPUTE_PROVIDERS = lib.concatStringsSep "," computeProviders;
@@ -147,9 +148,6 @@ let
   // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable) {
     KRATER_LAMBDA_MODE = "live";
     KRATER_LAMBDA_SSH_KEY_NAME = cfg.compute.lambda.sshKeyName;
-  }
-  // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable && cfg.compute.lambda.regions != [ ]) {
-    KRATER_LAMBDA_REGIONS = lib.concatStringsSep "," cfg.compute.lambda.regions;
   }
   // lib.optionalAttrs (cfg.weave.cliClientId != "") {
     KRATER_WEAVE_CLI_CLIENT_ID = cfg.weave.cliClientId;
@@ -387,7 +385,7 @@ let
           echo "$want" > ${cfg.blueGreen.upstreamFile}.new
           chmod 0644 ${cfg.blueGreen.upstreamFile}.new
           mv ${cfg.blueGreen.upstreamFile}.new ${cfg.blueGreen.upstreamFile}
-          systemctl try-reload-or-restart ${cfg.blueGreen.proxyUnit}
+          systemctl try-reload-or-restart nginx.service
         fi
         echo "$1" > ${activeFile}
       }
@@ -670,12 +668,6 @@ in
           prefix that it doesn't know, so no other deployment or script on the same Vast account may use it.
         '';
       };
-      runnerUrl = lib.mkOption {
-        type = lib.types.str;
-        default = baseUrl;
-        defaultText = lib.literalExpression ''"https://''${domain}"'';
-        description = "Where rented machines reach Krater (the runner downloads itself from here and reports to it).";
-      };
       lambda = {
         enable = lib.mkEnableOption ''
           renting on Lambda's GPU cloud too (KRATER_COMPUTE_PROVIDERS=vast,lambda; Krater's docs/compute/lambda.md).
@@ -695,12 +687,6 @@ in
             Name of an SSH key in the Lambda account. Lambda launches need one; nobody logs in with it, so its
             private half can be thrown away.
           '';
-        };
-        regions = lib.mkOption {
-          type = lib.types.listOf lib.types.str;
-          default = [ ];
-          example = [ "us-east-1" ];
-          description = "Lambda regions Krater may rent in. Empty: any.";
         };
       };
       partnerSitesFile = lib.mkOption {
@@ -818,11 +804,6 @@ in
           checks. Needs `repo` on github.com.
         '';
       };
-      dates = lib.mkOption {
-        type = lib.types.str;
-        default = "*:0/5";
-        description = "When to check the branch (systemd OnCalendar).";
-      };
     };
 
     blueGreen = {
@@ -841,11 +822,6 @@ in
         default = "${stateDir}/nginx-upstream.conf";
         readOnly = true;
         description = "The `server` line of the slot serving now, for an nginx upstream block to include.";
-      };
-      proxyUnit = lib.mkOption {
-        type = lib.types.str;
-        default = "nginx.service";
-        description = "The reverse proxy, reloaded after each switch.";
       };
     };
 
@@ -1415,7 +1391,7 @@ in
         systemd.timers."${prefix}-follow" = {
           wantedBy = [ "timers.target" ];
           timerConfig = {
-            OnCalendar = cfg.follow.dates;
+            OnCalendar = "*:0/5";
             RandomizedDelaySec = "1min";
           };
         };

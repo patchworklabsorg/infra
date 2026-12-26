@@ -9,3 +9,10 @@
 # matches autogroup:member and gets far more access.
 tailscale_advertise_tags:
   - tag:patchwork-dc
+
+# The PDC emulator (ad_dcs[0] in patchwork.yml). ad.yml and sync-join-password.yml
+# change the directory only there. ansible_host is the address in hosts.yml;
+# ad_dcs[0] carries both name and ip.
+ad_is_primary_dc: >-
+  {{ ansible_host in [ad_dcs[0].ip, ad_dcs[0].name]
+     or inventory_hostname == ad_dcs[0].name.split('.')[0] }}

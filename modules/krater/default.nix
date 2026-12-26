@@ -17,7 +17,7 @@
 #
 # Krater Compute is off by default (`compute.enable = false`, KRATER_COMPUTE_MODE=off): Krater launches
 # nothing and needs no Vast key. On, the worker rents with the Vast key (`compute.vastKeyFile`), which only the
-# worker ever sees; rented machines reach the portal at `compute.runnerUrl` (the public portal hostname) and
+# worker ever sees; rented machines reach the portal at its public hostname and
 # the storage hostname. See Krater's docs/compute/.
 #
 # The image: Krater's CI pushes ghcr.io/patchworklabsorg/krater:<sha> for each commit on main (`registry`).

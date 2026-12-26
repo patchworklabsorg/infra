@@ -8,7 +8,6 @@
 # ============================================================================
 
 domain_name:    patchwork.internal
-domain_realm:   PATCHWORK.INTERNAL
 # From Get-ADDomain on loom.
 domain_netbios: "PATCHWORK"
 
@@ -94,7 +93,6 @@ ad_alert_mail_enabled: false
 # accept mail from the specified IP addresses", require TLS.
 ad_alert_smtp_host: smtp-relay.gmail.com
 ad_alert_smtp_port: 587
-ad_alert_wan_ip: 69.54.28.49
 ad_alert_from: ad-alerts@patchworklabs.org
 ad_alert_to: security@patchworklabs.org
 ad_alert_subject_prefix: patchwork.internal

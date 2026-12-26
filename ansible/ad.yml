@@ -1597,7 +1597,6 @@
           } else {
             $text = "[Unicode]`r`nUnicode=yes`r`n[Version]`r`nsignature=`"`$CHICAGO`$`"`r`nRevision=1`r`n"
             $enc = [System.Text.Encoding]::Unicode
-            $fileChange = 'create GptTmpl.inf'
           }
           $lines = [System.Collections.Generic.List[string]]($text -split "`r`n")
           $start = $lines.FindIndex([Predicate[string]]{ param($l) $l.Trim() -eq '[System Access]' })

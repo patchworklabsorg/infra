@@ -410,6 +410,13 @@ pkgs.runCommand "krater-weft" { } ''
   deploy=${lib.elemAt (lib.splitString "\"" (lib.head on.users.users.krater-deploy.openssh.authorizedKeys.keys)) 1}
   grep -F 'systemctl restart krater-web || notStarted' "$deploy"
   test "$(grep . "$deploy" | tail -1)" = notStarted
+  # The same for real, against a fake systemd: production's follow, because it also dumps the database.
+  PATH=${
+    lib.makeBinPath [
+      pkgs.jq
+      pkgs.util-linux
+    ]
+  }:$PATH bash ${./krater-deploy.sh} "$deploy" ${pvc.krater-prod-follow.serviceConfig.ExecStart}
   # The Stash events secret goes into the portal's env, and into nothing else of Krater's.
   events=/run/agenix/stash-krater-events-staging
   webenv=$(grep -oE '/nix/store/[^ ]+-krater-web-env' "$converge")

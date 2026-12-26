@@ -66,6 +66,13 @@ let
       echo "${prefix}-deploy: send one full 40-character commit SHA" >&2
       exit 2
     fi
+    # One deploy at a time: ${prefix}-follow takes the same lock. The lock is on source-rev, the one file in
+    # the state directory that this user can open for writing, and it lasts until this script ends.
+    exec 8<> ${revFile}
+    if ! ${pkgs.util-linux}/bin/flock --wait 600 8; then
+      echo "${prefix}-deploy: another deploy is still running" >&2
+      exit 1
+    fi
     # A failed build or start puts the old SHA back. Otherwise the next restart of ${prefix}-web (a
     # reboot, a host deploy) would try the broken commit again.
     old=$(cat ${revFile} 2>/dev/null || true)
@@ -89,21 +96,45 @@ let
       echo "${prefix}-deploy: the build of $sha failed; source-rev is back at '$old'" >&2
       exit 1
     fi
-    ${lib.optionalString cfg.blueGreen.enable ''
-      oldWorker=$(${systemctl} show --property InvocationID --value ${prefix}-worker)
-    ''}
+    # A worker that an admin stopped stays stopped, so only the portal counts then.
+    units=${prefix}-web
+    case "$(${systemctl} show --property ActiveState --value ${prefix}-worker)" in
+      active | activating | reloading) units="$units ${prefix}-worker" ;;
+      *) echo "${prefix}-deploy: ${prefix}-worker is stopped and stays stopped" ;;
+    esac
+    invocation() { ${systemctl} show --property InvocationID --value "$1"; }
+    oldWorker=$(invocation ${prefix}-worker)
+    # Prints the runs of the units, when each one is active. `systemctl is-active a b` succeeds when only one
+    # is. The worker restarts with ${prefix}-web, and the old one can still be finishing its tasks: it must be
+    # another run.
+    activeRuns() {
+      for unit in $units; do
+        ${systemctl} is-active --quiet "$unit" || return 1
+        run=$(invocation "$unit")
+        if [ "$unit" = ${prefix}-worker ] && [ "$run" = "$oldWorker" ]; then return 1; fi
+        echo "$run"
+      done
+    }
     /run/wrappers/bin/sudo /run/current-system/sw/bin/systemctl restart ${prefix}-web || notStarted
-    # krater-worker restarts with krater-web and can still be starting. Blue/green: the old worker can still
-    # be finishing its tasks, so wait for another run of the unit.
+    # The same runs for 10 seconds: a unit that crashes is active for a moment on each try.
+    last=""
+    same=0
     for _ in $(seq 1 ${if cfg.blueGreen.enable then "120" else "30"}); do
-      if ${systemctl} is-active --quiet ${prefix}-web ${prefix}-worker${lib.optionalString cfg.blueGreen.enable '' \
-        && [ "$(${systemctl} show --property InvocationID --value ${prefix}-worker)" != "$oldWorker" ]''}; then
-        ${systemctl} is-active ${prefix}-web ${prefix}-worker
+      if ! runs=$(activeRuns); then
+        same=0
+      elif [ "$runs" = "$last" ]; then
+        same=$((same + 1))
+      else
+        last=$runs
+        same=0
+      fi
+      if [ "$same" -ge 5 ]; then
+        echo "${prefix}-deploy: $sha runs ($units)"
         exit 0
       fi
       sleep 2
     done
-    ${systemctl} is-active ${prefix}-web ${prefix}-worker || true
+    ${systemctl} is-active $units || true
     notStarted
   '';
 
@@ -803,7 +834,7 @@ in
         default = false;
         description = ''
           Dump the database schema (`schema`) to `dir` with ${prefix}-backup before each follow
-          deploy restarts the portal (which migrates). A failed dump fails the deploy; touch
+          deploy changes source-rev (the portal migrates when it starts). A failed dump fails the deploy; touch
           ${stateDir}/skip-backup to deploy once without one. Run a dump by hand with
           `systemctl start ${prefix}-backup`. Restore on the database host with
           `pg_restore --clean --if-exists --schema=<schema> -d <database> <file>`. pg_dump is
@@ -1326,6 +1357,12 @@ in
               echo "cannot read the head of ${cfg.follow.branch}" >&2
               exit 1
             fi
+            # One deploy at a time: the CI deploy command takes the same lock.
+            exec 8<> ${revFile}
+            if ! ${pkgs.util-linux}/bin/flock --nonblock 8; then
+              echo "another deploy is running"
+              exit 0
+            fi
             current=$(tr -d '[:space:]' < ${revFile} 2>/dev/null || true)
             if [ "''${current:-${cfg.rev}}" = "$remote" ]; then
               exit 0
@@ -1392,6 +1429,19 @@ in
               fi
             ''}
             echo "deploying $remote (was ''${current:-${cfg.rev}})"
+            ${lib.optionalString cfg.backup.beforeDeploy ''
+              # The dump comes before source-rev changes: ${prefix}-web can start by itself at any time (its
+              # retry, a reboot), and then migrates the database to the release in source-rev. A failed dump
+              # counts as a failed deploy (3 tries). ${skipBackupFile} skips the dump for one deploy.
+              if [ -e ${skipBackupFile} ]; then
+                rm -f ${skipBackupFile}
+                echo "WARNING: $remote deploys with NO database dump (${skipBackupFile} was set)" >&2
+              elif ! systemctl start ${prefix}-backup; then
+                failed
+                echo "$remote: the database dump failed; not deploying it. To deploy without one: touch ${skipBackupFile}" >&2
+                exit 1
+              fi
+            ''}
             echo "$remote" > ${revFile}
             if ! systemctl start ${prefix}-build; then
               restore
@@ -1399,19 +1449,6 @@ in
               echo "$remote did not build; the running version stays" >&2
               exit 1
             fi
-            ${lib.optionalString cfg.backup.beforeDeploy ''
-              # A dump just before the restart, which migrates the database. A failed dump counts
-              # as a failed deploy (3 tries). ${skipBackupFile} skips the dump for one deploy.
-              if [ -e ${skipBackupFile} ]; then
-                rm -f ${skipBackupFile}
-                echo "WARNING: $remote deploys with NO database dump (${skipBackupFile} was set)" >&2
-              elif ! systemctl start ${prefix}-backup; then
-                restore
-                failed
-                echo "$remote: the database dump failed; not deploying it. To deploy without one: touch ${skipBackupFile}" >&2
-                exit 1
-              fi
-            ''}
             ${lib.optionalString cfg.blueGreen.enable ''
               oldWorker=$(systemctl show --property InvocationID --value ${prefix}-worker)
             ''}

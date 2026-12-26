@@ -26,7 +26,8 @@ jobs:
   part:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Under the 60 minutes that the queue waits: after a big update, a cold build can take long.
+    timeout-minutes: 55
     permissions:
       contents: read
     strategy:
@@ -36,6 +37,7 @@ jobs:
           - name: evaluate
             run: nix flake check --no-build --all-systems
           # `other checks` has every check that has no part of its own, so a new check needs no change here.
+          # To remove a part, remove its name from the list in the build step too, or nothing builds that check.
           - name: ad-org
             checks: ^ad-org$
           - name: central-db

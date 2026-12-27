@@ -48,10 +48,9 @@ in
     alastor
   ];
 
-  # svc-weave-ldap password (no newline). Set in AD on 2026-10-20.
+  # svc-weave-ldap password (no newline). Set in AD on 2026-12-26.
   # Weave reads it from AD_BIND_PASSWORD_FILE (patchworklabsorg/weave#218).
-  # Not wired into modules/weave yet. Give the container a copy outside
-  # /run/agenix, as modules/central-db does.
+  # hosts/alastor/weave.nix puts it in /run/weave-ad and mounts that directory.
   "weave-ldap.age".publicKeys = [
     jsp
     alastor

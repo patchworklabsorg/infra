@@ -137,6 +137,23 @@ in
     weft
   ];
 
+  # Krater's keys for its Cloudflare R2 buckets, one bucket and one key per
+  # environment (krater-staging-compute, krater-production-compute, in the
+  # Patchwork Labs account). Each key can read, write and list objects in its
+  # own bucket and do nothing else. An env file with two lines:
+  # KRATER_COMPUTE_S3_ACCESS_KEY_ID and KRATER_COMPUTE_S3_SECRET_ACCESS_KEY.
+  # Nothing reads them until patchworklabsorg/krater#330 is done. To replace
+  # one, make a new token in Cloudflare, edit the file, then delete the old
+  # token (krater-staging-compute-r2, krater-production-compute-r2).
+  "krater-staging-r2.age".publicKeys = [
+    jsp
+    weft
+  ];
+  "krater-r2.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Krater staging's project-secrets keys: Fernet keys, one per line, newest
   # first. Only Krater's portal reads it. Losing it loses every stored
   # project secret.

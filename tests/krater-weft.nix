@@ -609,6 +609,14 @@ pkgs.runCommand "krater-weft" { } ''
   grep -F 'flock /run/krater-docker-build.lock docker build' ${pvc.krater-prod-build.serviceConfig.ExecStart}
   grep -F 'http://weft.wildebeest-stargazer.ts.net' ${edgeToml}
 
+  # A container that its unit is attached to logs once, through the unit.
+  for f in ${svc.krater-storage.serviceConfig.ExecStart} ${svc.krater-worker.serviceConfig.ExecStart} \
+    ${pvc.krater-prod-storage.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
+    grep -F -- '--log-driver none' "$f"
+  done
+  # The portal runs detached, so only Docker can log it.
+  grep -F -- '--log-driver journald' "$converge"
+
   # The CI deploy command takes one full SHA and nothing else, and puts the
   # old SHA back when the build fails.
   # lib.match drops string context, so name the key itself here too: that

@@ -86,8 +86,9 @@ let
   # hank loads the same files (../hank/stash.nix).
   stashEventsFile = ../../secrets/stash-krater-events-staging.age;
   prodStashEventsFile = ../../secrets/stash-krater-events.age;
-  # Staging's R2 bucket for compute files: its address and login (secrets.nix).
+  # Staging's R2 bucket for compute files: its login and its address (secrets.nix).
   r2File = ../../secrets/krater-staging-r2.age;
+  r2EndpointFile = ../../secrets/krater-r2-endpoint.age;
   # Partner compute's sites file (see the comment at the top).
   partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
   hasPartnerSites = builtins.pathExists partnerSitesFile;
@@ -152,6 +153,10 @@ in
       };
       krater-staging-r2 = {
         file = r2File;
+        mode = "400";
+      };
+      krater-r2-endpoint = {
+        file = r2EndpointFile;
         mode = "400";
       };
     })
@@ -251,8 +256,9 @@ in
         krater-web.restartTriggers = [
           hash
           (builtins.hashFile "sha256" stashEventsFile)
-          # It replaces the worker too, which also reads the R2 login.
+          # These replace the worker too, which also reads the R2 login and address.
           (builtins.hashFile "sha256" r2File)
+          (builtins.hashFile "sha256" r2EndpointFile)
         ]
         # The same for the partner sites file: a running container keeps the
         # old one, and krater-web replaces both the portal and the worker.
@@ -314,10 +320,13 @@ in
     # KRATER_STASH_EVENTS_SECRET, for POST /stash/events. Without it, Krater
     # answers 404 there. A Krater build that does not know it ignores it.
     webEnvironmentFiles = [ config.age.secrets.stash-krater-events-staging.path ];
-    # KRATER_COMPUTE_S3_ENDPOINT_URL and the login of the R2 bucket. The address
+    # The login of the R2 bucket, and KRATER_COMPUTE_S3_ENDPOINT_URL. The address
     # is in the secret because it holds the Cloudflare account's id. Without it
     # Krater refuses to start with the KRATER_COMPUTE_S3_* settings below.
-    extraEnvironmentFiles = [ config.age.secrets.krater-staging-r2.path ];
+    extraEnvironmentFiles = [
+      config.age.secrets.krater-staging-r2.path
+      config.age.secrets.krater-r2-endpoint.path
+    ];
 
     # Cloudflare, Traefik on alastor and nginx on weft (see trustedProxyCount).
     extraEnv = {

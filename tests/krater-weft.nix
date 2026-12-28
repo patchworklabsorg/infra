@@ -253,9 +253,15 @@ let
         "old"
         "new"
       ]
-      && krater.extraEnvironmentFiles == [ "/run/agenix/krater-staging-r2" ]
+      &&
+        krater.extraEnvironmentFiles == [
+          "/run/agenix/krater-staging-r2"
+          "/run/agenix/krater-r2-endpoint"
+        ]
       && on.age.secrets.krater-staging-r2.file == ../secrets/krater-staging-r2.age
-      && lib.elem (builtins.hashFile "sha256" ../secrets/krater-staging-r2.age) svc.krater-web.restartTriggers;
+      && on.age.secrets.krater-r2-endpoint.file == ../secrets/krater-r2-endpoint.age
+      && lib.elem (builtins.hashFile "sha256" ../secrets/krater-staging-r2.age) svc.krater-web.restartTriggers
+      && lib.elem (builtins.hashFile "sha256" ../secrets/krater-r2-endpoint.age) svc.krater-web.restartTriggers;
     "production has no R2 settings yet" =
       kraterProd.extraEnvironmentFiles == [ ]
       && !(kraterProd.extraEnv ? KRATER_COMPUTE_S3_BUCKET)

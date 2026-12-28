@@ -321,6 +321,10 @@ let
     image="${prefix}:$rev"
   '';
 
+  # The unit already writes what an attached container prints to the journal. With Docker's own journald
+  # driver each line was stored twice.
+  unitLogs = "--log-driver none";
+
   # A `docker run` container as a systemd service, in the style of the Weave module: the unit owns the
   # container's lifecycle (`--restart no`, systemd restarts it).
   #
@@ -1114,7 +1118,7 @@ in
           ];
           start = ''
             exec ${dockerBin} run \
-              --name ${prefix}-storage \
+              --name ${prefix}-storage ${unitLogs} \
               --network ${prefix} \
               --publish 127.0.0.1:${toString cfg.storage.port}:8333 \
               --env-file ${envDir}/storage.env \
@@ -1202,7 +1206,7 @@ in
               ];
               start = ''
                 exec ${dockerBin} run \
-                  --name ${prefix}-web \
+                  --name ${prefix}-web ${unitLogs} \
                   --network ${prefix} \
                   ${hostArgs} \
                   --publish 127.0.0.1:${toString cfg.port}:8000 \
@@ -1234,7 +1238,7 @@ in
           stopTimeout = if cfg.blueGreen.enable then 120 else null;
           start = ''
             exec ${dockerBin} run \
-              --name ${prefix}-worker \
+              --name ${prefix}-worker ${unitLogs} \
               --network ${prefix} \
               ${hostArgs} \
               --env-file ${envDir}/worker.env \

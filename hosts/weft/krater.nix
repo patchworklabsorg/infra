@@ -413,6 +413,15 @@ in
     # 3010, green on 3020) and nginx switches once it answers /healthz
     # (modules/krater, "Blue/green portal").
     blueGreen.enable = true;
+
+    # The gateway for shells in running jobs (Krater's docs/compute/shell.md),
+    # on 127.0.0.1:3014. nginx on weft sends it /shell/v1/connect and
+    # /runner/v1/shell on the portal's name (./configuration.nix), so it needs
+    # no DNS record, route on alastor or secret. Running it turns no shell on:
+    # that also needs agent 1.8.0 on the machine, `"shells": true` for its
+    # site in the partner sites file, and an admin's switch on /admin/compute.
+    # Staging only, for now.
+    shellGateway.enable = true;
   };
 
   patchwork.services.krater-production = {

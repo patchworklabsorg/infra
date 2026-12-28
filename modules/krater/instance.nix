@@ -9,6 +9,7 @@
   prefix,
   defaultPort,
   defaultStoragePort,
+  defaultGatewayPort,
 }:
 {
   config,
@@ -422,6 +423,12 @@ let
   # The follow timer's health check: the serving slot's port, read at run time under blue/green.
   healthPort = if cfg.blueGreen.enable then "$port" else toString cfg.port;
   slotPort = slot: if slot == "blue" then cfg.port else cfg.blueGreen.standbyPort;
+  # The shell gateway is in the same image, so it starts again on each new release. Open shells end; their jobs go
+  # on. Only where a new release serves, not where the one serving stays: a restart that changes nothing keeps them.
+  # Nothing at all without the gateway, so that instance's converge stays as it was.
+  restartGateway = lib.optionalString cfg.shellGateway.enable ''
+
+    systemctl --no-block try-restart ${prefix}-gateway.service'';
   converge = pkgs.writeShellApplication {
     name = "${prefix}-web-converge";
     runtimeInputs = [
@@ -565,7 +572,7 @@ let
       # The worker first: once the new portal serves, it can queue a task the old worker doesn't know.
       move_worker
       serve "$new"
-      echo "${prefix}: $image serves from the $new slot"
+      echo "${prefix}: $image serves from the $new slot"${restartGateway}
       # The reload keeps nginx's old workers until the requests they hold are done; give those a moment,
       # then let uvicorn finish what it has (SIGTERM, 30 s) before the old release goes.
       if [ "$new" = blue ]; then old=green; else old=blue; fi
@@ -927,6 +934,19 @@ in
       };
     };
 
+    shellGateway = {
+      enable = lib.mkEnableOption ''
+        the gateway for shells in running jobs (Krater's docs/compute/shell.md): ${prefix}-gateway, from the
+        release the portal serves. The reverse proxy must send exactly `/shell/v1/connect` and
+        `/runner/v1/shell` on `domain` to 127.0.0.1:`shellGateway.port`, with WebSocket upgrades. Needs blueGreen
+      '';
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = defaultGatewayPort;
+        description = "Loopback host port the gateway listens on.";
+      };
+    };
+
     traefik = {
       enable = lib.mkEnableOption ''
         a Traefik file-provider fragment (/etc/traefik/conf.d/${prefix}.toml) routing the portal and
@@ -979,6 +999,11 @@ in
                 cfg.compute.lambda.enable
                 -> cfg.compute.enable && cfg.compute.lambda.keyFile != null && cfg.compute.lambda.sshKeyName != "";
               message = "patchwork.services.${optName}.compute.lambda needs compute.enable, keyFile and sshKeyName";
+            }
+            {
+              # The gateway reaches the portal through nginx on this host, and each blue/green switch restarts it.
+              assertion = cfg.shellGateway.enable -> cfg.blueGreen.enable;
+              message = "patchwork.services.${optName}.shellGateway needs blueGreen (nginx in front of the portal)";
             }
             {
               assertion = cfg.compute.enable -> cfg.compute.labelPrefix != null;
@@ -1263,6 +1288,45 @@ in
           '';
         };
       }
+
+      # ── Shell gateway ───────────────────────────────────────────────────────
+      # Joins a member's `krater ssh` and the runner of their job (Krater's docs/compute/shell.md). It has no
+      # database, no volume and no secret, so it gets none of Krater's settings or env files: only its own two
+      # variables. Exactly one runs: two would not know each other's sessions.
+      #
+      # It asks the portal to use up each ticket (POST /shell/v1/accept). The portal is whichever blue/green
+      # slot serves now, so the gateway asks it through nginx on this host, at `domain`, like the public does.
+      # It is on the host network for that: nginx listens on port 80, which the firewall opens only on the
+      # tailnet, and a container on the `${prefix}` bridge network would be refused. It listens on loopback
+      # only, and nginx sends it the two paths. No `wants` or `partOf` on the portal: a restart of
+      # ${prefix}-web that changes nothing must not end open shells. A new release restarts it (`converge`).
+      (lib.mkIf cfg.shellGateway.enable {
+        systemd.services."${prefix}-gateway" = mkContainer {
+          name = "gateway";
+          description = "Krater shell gateway";
+          after = [ "${prefix}-web.service" ];
+          preStart = [
+            (pkgs.writeShellScript "${prefix}-gateway-prepare" ''
+              # Written by ${prefix}-web once a release serves. Until then the unit fails and tries again.
+              if ! [ -s ${envDir}/image ]; then
+                echo "${prefix}: no release serves yet (${envDir}/image)" >&2
+                exit 1
+              fi
+            '')
+          ];
+          start = ''
+            exec ${dockerBin} run \
+              --name ${prefix}-gateway ${unitLogs} \
+              --network host \
+              --add-host ${lib.escapeShellArg "${cfg.domain}:127.0.0.1"} \
+              --env KRATER_GATEWAY_PORTAL_URL=http://${cfg.domain} \
+              --env KRATER_GATEWAY_LISTEN=127.0.0.1:${toString cfg.shellGateway.port} \
+              --restart no \
+              "$(cat ${envDir}/image)" \
+              /app/gateway/dist/krater-gateway
+          '';
+        };
+      })
 
       # ── Follow a branch ─────────────────────────────────────────────────────
       # The deploy above, run from a timer on this host: nothing outside needs a way in. A

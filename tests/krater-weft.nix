@@ -239,6 +239,33 @@ let
         == [ ]
       && stash.extraEnv.EVENTS_KRATER_CLIENT_ID != stash.staging.extraEnv.EVENTS_KRATER_CLIENT_ID
       && stash.extraEnv.EVENTS_KRATER_URL != stash.staging.extraEnv.EVENTS_KRATER_URL;
+    # Job images stay on SeaweedFS, in the bucket that the other files leave.
+    "staging moves only the jobs' files to its own R2 bucket" =
+      let
+        krater = on.patchwork.services.krater;
+        env = krater.extraEnv;
+      in
+      env.KRATER_COMPUTE_S3_BUCKET == "krater-staging-compute"
+      && env.KRATER_COMPUTE_IMAGE_S3_BUCKET == "krater-compute"
+      && (env.KRATER_COMPUTE_S3_OLD_BUCKET or "krater-compute") == "krater-compute"
+      && lib.elem (env.KRATER_COMPUTE_S3_MOVE or "") [
+        ""
+        "old"
+        "new"
+      ]
+      &&
+        krater.extraEnvironmentFiles == [
+          "/run/agenix/krater-staging-r2"
+          "/run/agenix/krater-r2-endpoint"
+        ]
+      && on.age.secrets.krater-staging-r2.file == ../secrets/krater-staging-r2.age
+      && on.age.secrets.krater-r2-endpoint.file == ../secrets/krater-r2-endpoint.age
+      && lib.elem (builtins.hashFile "sha256" ../secrets/krater-staging-r2.age) svc.krater-web.restartTriggers
+      && lib.elem (builtins.hashFile "sha256" ../secrets/krater-r2-endpoint.age) svc.krater-web.restartTriggers;
+    "production has no R2 settings yet" =
+      kraterProd.extraEnvironmentFiles == [ ]
+      && !(kraterProd.extraEnv ? KRATER_COMPUTE_S3_BUCKET)
+      && !(prod.age.secrets ? krater-r2);
     "staging shows the staging marker" = on.patchwork.services.krater.extraEnv.KRATER_STAGING == "true";
     "production has no staging marker" =
       !(prod.patchwork.services.krater-production.extraEnv ? KRATER_STAGING);

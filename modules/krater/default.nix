@@ -54,6 +54,8 @@
 #                            (KRATER_PROJECT_SECRETS_KEY). Losing it loses every stored project secret.
 # `webEnvironmentFiles` adds more env files, to the portal only: a secret shared with another app, such as
 # KRATER_STASH_EVENTS_SECRET (hosts/weft/krater.nix).
+# `extraEnvironmentFiles` does the same for the portal, the worker and the migrations, such as the login of the R2
+# bucket for compute files.
 # The image runs as a non-root user, so a root-only agenix file can't be mounted in; the env files are root-only
 # (0600 in /run/krater, 0700), like the rest. The one secret that is mounted, `compute.partnerSitesFile` (partner
 # compute; portal, migrations and worker), belongs to the image's user, uid 999.

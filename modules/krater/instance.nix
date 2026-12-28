@@ -266,7 +266,8 @@ let
       to = k;
     }) keys;
 
-  # The portal and worker get every KRATER_ key of the env file, the database URL among them.
+  # The portal and worker get every KRATER_ key of the env file, the database URL among them, and of
+  # extraEnvironmentFiles.
   writeAppEnv = pkgs.writeShellScript "${prefix}-app-env" ''
     set -euo pipefail
     install -d -m 0700 ${envDir}
@@ -275,7 +276,10 @@ let
       echo "krater: KRATER_DATABASE_URL is missing from ${cfg.environmentFile}" >&2
       exit 1
     fi
-    grep -E '^KRATER_' ${cfg.environmentFile} > ${envDir}/app.env
+    {
+      grep -E '^KRATER_' ${cfg.environmentFile}
+      ${lib.concatMapStrings (f: "grep -E '^KRATER_' ${f}\n") cfg.extraEnvironmentFiles}
+    } > ${envDir}/app.env
   '';
 
   # The portal's env: app.env, the project-secrets keys (comma-separated, newest first) and the KRATER_ keys of
@@ -649,6 +653,16 @@ in
     environmentFile = lib.mkOption {
       type = lib.types.path;
       description = "Env file (an agenix secret) with the keys listed at the top of this module.";
+    };
+
+    extraEnvironmentFiles = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      description = ''
+        More env files (agenix secrets) whose KRATER_ lines the portal, the worker and the migrations all get, such
+        as the login of a hosted store for compute files. A file that is missing or has no KRATER_ line fails the
+        start.
+      '';
     };
 
     webEnvironmentFiles = lib.mkOption {

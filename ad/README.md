@@ -119,7 +119,7 @@ Add an entry to `users` in `org.json`, and add the person to their role groups:
 
 This person logs in as `examples@patchworklabs.org`. See "Usernames" for the name. Leave out `upn`, because it is the same as `sam`. For a person who gets Microsoft 365 mail, add `aliases` (see "Email addresses"). Before you add a person, look for an account that they already have. If one exists, use its sAMAccountName as `sam`. Also look in AD for the new name, because Weave can have given it to a member. Do the same check for each new `upn` and alias: Build does not see that a member has the same username, because the domain is different.
 
-After a person with `aliases` has a mailbox, ask them to add a Patchwork email signature (see [`../m365/README.md`](../m365/README.md)). `pronouns` is optional and is only for the signature. Build does not write it to AD.
+For the Patchwork email signature, add a person with a mailbox to the group that has the Outlook add-in. See [`docs/outlook-addin.md`](https://github.com/patchworklabsorg/patchworklabs.org/blob/main/docs/outlook-addin.md) in the website repo.
 
 `weaveId` is the public id of the person in Weave (the `PWL...` id on the Weave admin page). It is the OIDC `sub`. Build writes it to `employeeID`. Copy the id from Weave. Do not make one up. If the person has no Weave account yet, leave out `weaveId`. Build then reports `<sam> has no weaveId` on each run. `nix flake check` refuses an id that is not `PWL`, one digit and nine upper-case hex digits, and the same id on two people.
 

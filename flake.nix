@@ -157,7 +157,6 @@
                   inherit pkgs;
                   hosts = builtins.attrNames self.nixosConfigurations;
                 };
-                m365-signatures = import ./tests/m365.nix { inherit pkgs; };
                 local-ad-names = import ./tests/local-ad-names.nix {
                   inherit pkgs;
                   hosts = self.nixosConfigurations;

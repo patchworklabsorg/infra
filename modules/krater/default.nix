@@ -8,6 +8,7 @@
 #   krater-storage     SeaweedFS S3 gateway: gallery screenshots, and machines' checkpoints and outputs
 #   krater-web         the portal, the runner API rented machines call; runs migrations first   127.0.0.1:<port>
 #   krater-worker      procrastinate worker (the compute scheduler, Slack, pricing, events to Quilt)
+#   krater-gateway     the gateway for shells in running jobs, only with `shellGateway.enable`     127.0.0.1:<shellGateway.port>
 # plus krater-build (builds the image).
 #
 # Database: Krater's schema `krater` in patchwork_central (modules/central-db, listed in
@@ -61,9 +62,9 @@
 # compute; portal, migrations and worker), belongs to the image's user, uid 999.
 #
 # Two instances, from ./instance.nix, so staging and production can run on one host:
-#   patchwork.services.krater             staging: names krater-*, /var/lib/krater, ports 3010/3011
+#   patchwork.services.krater             staging: names krater-*, /var/lib/krater, ports 3010/3011 (gateway 3014)
 #   patchwork.services.krater-production  production: names krater-prod-*, /var/lib/krater-prod,
-#                                         ports 3012/3013, image repository krater-prod
+#                                         ports 3012/3013 (gateway 3015), image repository krater-prod
 # The names below (krater-web, /var/lib/krater, ...) are the staging instance's. Production's are the
 # same with krater-prod in place of krater.
 {
@@ -73,12 +74,14 @@
       prefix = "krater";
       defaultPort = 3010;
       defaultStoragePort = 3011;
+      defaultGatewayPort = 3014;
     })
     (import ./instance.nix {
       optName = "krater-production";
       prefix = "krater-prod";
       defaultPort = 3012;
       defaultStoragePort = 3013;
+      defaultGatewayPort = 3015;
     })
   ];
 }

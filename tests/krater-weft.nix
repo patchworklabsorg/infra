@@ -185,6 +185,9 @@ let
     "production archives go to production Stash" =
       prod.patchwork.services.krater-production.extraEnv.KRATER_STASH_URL
       == "https://stash.patchworklabs.org";
+    "both keep completed projects' results" =
+      on.patchwork.services.krater.extraEnv.KRATER_RESULT_ARCHIVE_ENABLED == "true"
+      && prod.patchwork.services.krater-production.extraEnv.KRATER_RESULT_ARCHIVE_ENABLED == "true";
     # The way back: Stash staging signs events to Krater staging. Both hosts
     # load one file, and Stash knows Krater by its Weave client id.
     "Stash staging sends events to Krater staging" =

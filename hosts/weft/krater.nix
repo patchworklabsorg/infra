@@ -369,6 +369,8 @@ in
       # docs/compute/sif-uploads.md, "Without scans"). Only a project that an
       # admin allows it, and only on providers that run SIFs, in the sandbox.
       KRATER_COMPUTE_SIF_UPLOADS_UNSCANNED = "true";
+      # As in production, below.
+      KRATER_RESULT_ARCHIVE_ENABLED = "true";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL names hem by its tailnet name
@@ -496,6 +498,11 @@ in
       # missing or stale ping holds what Krater would do about silent runners
       # and alerts admins (patchworklabsorg/krater#84).
       KRATER_EDGE_PING_EXPECTED = "true";
+      # Keep a completed project's outputs, checkpoints and logs for Krater's
+      # admins when its files are deleted (Krater's docs/compute/result-archive.md).
+      # It covers projects completed from now on. It is in the compute bucket,
+      # with no backup, and only grows: it counts against storage.maxVolumes.
+      KRATER_RESULT_ARCHIVE_ENABLED = "true";
       # Private channel for the worker's admin alerts.
       KRATER_SLACK_ALERTS_CHANNEL_ID = "C0CF352PB17";
       # Accounts Krater adds to every project and reviewer channel: the

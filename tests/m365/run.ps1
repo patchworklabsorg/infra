@@ -14,16 +14,21 @@ function Reset {
 function global:Get-Mailbox { [CmdletBinding()]param($Identity) if ($Identity -notin $global:Missing) { $Identity } }
 function global:Get-OrganizationConfig { [pscustomobject]@{ PostponeRoamingSignaturesUntilLater = $global:Postponed } }
 function global:Invoke-WebRequest { param($Uri, $Method, [switch]$UseBasicParsing) if (-not $global:Live) { throw '404' }; [pscustomobject]@{ StatusCode = 200 } }
+# As in Exchange: SignatureHtmlBody goes to the named signature. SignatureHtml
+# always goes to the one old mailbox signature, also when there is a name.
 function global:Set-MailboxMessageConfiguration {
-    param($Identity, $SignatureName, $SignatureHtml, $DefaultSignature, $DefaultSignatureOnReply, $AutoAddSignature, $AutoAddSignatureOnReply)
-    if ($DefaultSignature) { $global:Defaults[$Identity] = "$DefaultSignature|$DefaultSignatureOnReply"; return }
-    $key = if ($SignatureName -and -not $global:Ignore) { "$Identity|$SignatureName" } else { $Identity }
-    $global:Store[$key] = $SignatureHtml
+    param($Identity, $SignatureName, $SignatureHtml, $SignatureHtmlBody, $DefaultSignature, $DefaultSignatureOnReply, $AutoAddSignature, $AutoAddSignatureOnReply)
+    if ($DefaultSignature) { $global:Defaults[$Identity] = "$DefaultSignature|$DefaultSignatureOnReply" }
+    if ($SignatureHtml) { $global:Store[$Identity] = $SignatureHtml }
+    if ($SignatureHtmlBody -and -not $global:Ignore) { $global:Store["$Identity|$SignatureName"] = $SignatureHtmlBody }
 }
 function global:Get-MailboxMessageConfiguration {
     param($Identity, $SignatureName)
-    $key = if ($global:Ignore) { $Identity } else { "$Identity|$SignatureName" }
-    [pscustomobject]@{ SignatureHtml = $global:Store[$key] }
+    [pscustomobject]@{
+        SignatureHtml     = $global:Store[$Identity]
+        SignatureHtmlBody = $global:Store["$Identity|$SignatureName"]
+        SignaturesList    = @($global:Store.Keys | Where-Object { $_ -like "$Identity|*" })
+    }
 }
 function Fails([scriptblock]$Run) { try { & $Run *> $null; $false } catch { $true } }
 
@@ -49,8 +54,8 @@ Check 'skips a person with no mailbox' ($Store.Count -eq 4 * ($staff.Count - 1))
 Reset; $global:Live = $false; & $script -Identity sidwaa *> $null
 Check 'skips Running stitch while the GIF is not live' ($Store.Count -eq 3)
 Reset; $global:Ignore = $true
-Check 'fails when Exchange ignores the names' (Fails { & $script })
-Check 'and stops at the first mailbox' ($Store.Count -eq 1)
+Check 'fails when Exchange does not keep the signatures' (Fails { & $script })
+Check 'and keeps the old mailbox signature' ($Store.Count -eq 0)
 Reset; Check 'Single needs roaming signatures off' (Fails { & $script -Single seam })
 Check 'and changes nothing' ($Store.Count -eq 0)
 Reset; $global:Postponed = $true; & $script -Single seam *> $null

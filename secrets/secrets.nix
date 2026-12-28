@@ -140,9 +140,11 @@ in
   # Krater's keys for its Cloudflare R2 buckets, one bucket and one key per
   # environment (krater-staging-compute, krater-production-compute, in the
   # Patchwork Labs account). Each key can read, write and list objects in its
-  # own bucket and do nothing else. An env file with two lines:
+  # own bucket and do nothing else. An env file with three lines:
+  # KRATER_COMPUTE_S3_ENDPOINT_URL (the account's S3 address, without a bucket),
   # KRATER_COMPUTE_S3_ACCESS_KEY_ID and KRATER_COMPUTE_S3_SECRET_ACCESS_KEY.
-  # Nothing reads them until patchworklabsorg/krater#330 is done. To replace
+  # Staging reads its file (hosts/weft/krater.nix). Nothing reads production's
+  # yet, and it has only the last two lines (patchworklabsorg/krater#330). To replace
   # one, make a new token in Cloudflare, edit the file, then delete the old
   # token (krater-staging-compute-r2, krater-production-compute-r2).
   "krater-staging-r2.age".publicKeys = [

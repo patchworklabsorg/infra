@@ -86,6 +86,8 @@ let
   # hank loads the same files (../hank/stash.nix).
   stashEventsFile = ../../secrets/stash-krater-events-staging.age;
   prodStashEventsFile = ../../secrets/stash-krater-events.age;
+  # Staging's R2 bucket for compute files: its address and login (secrets.nix).
+  r2File = ../../secrets/krater-staging-r2.age;
   # Partner compute's sites file (see the comment at the top).
   partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
   hasPartnerSites = builtins.pathExists partnerSitesFile;
@@ -146,6 +148,10 @@ in
       };
       stash-krater-events-staging = {
         file = stashEventsFile;
+        mode = "400";
+      };
+      krater-staging-r2 = {
+        file = r2File;
         mode = "400";
       };
     })
@@ -245,6 +251,8 @@ in
         krater-web.restartTriggers = [
           hash
           (builtins.hashFile "sha256" stashEventsFile)
+          # It replaces the worker too, which also reads the R2 login.
+          (builtins.hashFile "sha256" r2File)
         ]
         # The same for the partner sites file: a running container keeps the
         # old one, and krater-web replaces both the portal and the worker.
@@ -306,6 +314,10 @@ in
     # KRATER_STASH_EVENTS_SECRET, for POST /stash/events. Without it, Krater
     # answers 404 there. A Krater build that does not know it ignores it.
     webEnvironmentFiles = [ config.age.secrets.stash-krater-events-staging.path ];
+    # KRATER_COMPUTE_S3_ENDPOINT_URL and the login of the R2 bucket. The address
+    # is in the secret because it holds the Cloudflare account's id. Without it
+    # Krater refuses to start with the KRATER_COMPUTE_S3_* settings below.
+    extraEnvironmentFiles = [ config.age.secrets.krater-staging-r2.path ];
 
     # Cloudflare, Traefik on alastor and nginx on weft (see trustedProxyCount).
     extraEnv = {
@@ -325,11 +337,24 @@ in
       # to production Stash. Stash takes them only while Krater's Weave app
       # allows the `stash` scope; until then they wait in stash_archives.
       KRATER_STASH_URL = "https://stash-staging.patchworklabs.org";
+      # The jobs' files move from SeaweedFS to R2 (Krater's docs/dev/r2.md,
+      # patchworklabsorg/krater#330). MOVE says which of the two Krater writes
+      # to: "old" (SeaweedFS) until the files are copied, then "new" (R2).
+      # When the move is finished, remove MOVE and OLD_BUCKET.
+      KRATER_COMPUTE_S3_MOVE = "old";
+      KRATER_COMPUTE_S3_OLD_BUCKET = "krater-compute";
+      KRATER_COMPUTE_S3_BUCKET = "krater-staging-compute";
+      # The most that may be stored there, in GB: a limit on the cost.
+      KRATER_COMPUTE_S3_CAPACITY_GB = "300";
+      # Job images don't move. They stay in the old bucket on SeaweedFS, so
+      # don't delete it after the move.
+      KRATER_COMPUTE_IMAGE_S3_BUCKET = "krater-compute";
     }
     // lib.optionalAttrs hasPartnerSites {
       # SIFs share the 150 volumes above with the jobs' checkpoints and outputs.
       # Krater stores an image only while the store stays under 30% (45 GB),
-      # so images can't use up the volumes of the compute bucket.
+      # so images can't use up the volumes of the compute bucket. It counts for
+      # models on R2 too: none is fetched once R2 holds 30% of its size above.
       KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "70";
       # Teams may upload their own SIF files, which nobody scans (Krater's
       # docs/compute/sif-uploads.md, "Without scans"). Only a project that an

@@ -152,6 +152,12 @@ variable "spool" {
   }
 }
 
+variable "spool_disk_datastore_id" {
+  description = "Storage for the system disk of spool. local-zfs is the SSD pool. It is nearly full, so only this small disk is there. The disk moved from trunk-vms on 2026-12-28, because the trunk HDDs made the desktop slow."
+  type        = string
+  default     = "local-zfs"
+}
+
 variable "spool_agent_installed" {
   description = "The QEMU guest agent runs in Windows on spool, so Terraform turns on the agent device. It is true for the live VM. For a new spool, set it to false until spool-setup.ps1 or a person installs the agent."
   type        = bool

@@ -37,6 +37,7 @@ Cores and disk sizes in `variables.tf` are starting values. Check them before th
 | `spool` | 359 | 10.90.3.59 | 4 GB | 2 | 60 GB |
 
 - OVMF (UEFI) with pre-enrolled Secure Boot keys, a TPM 2.0 state disk, machine `q35`, OS type `win11` (Windows 11 and Server 2022/2025).
+- The system disk is on `local-zfs`, the SSD pool (`spool_disk_datastore_id`). The EFI and TPM disks are on `trunk-vms`.
 - The disk is `sata0` and the NIC is `e1000e`. The Windows installer has drivers for both, so you do not need the virtio-win ISO.
 - The QEMU guest agent device follows `spool_agent_installed` (default true, as on the live VM). With the device on and no agent in Windows, each plan and apply waits up to 2 minutes for the agent.
 - For a new spool, set `spool_agent_installed = false` until the agent runs. `spool-setup.ps1` installs it only from a CD-ROM that has `virtio-win-guest-tools.exe` (the virtio-win ISO, `trunk-isos:iso/virtio-win-0.1.285.iso`), and only with a valid Red Hat Authenticode signature. It downloads nothing.
@@ -229,6 +230,7 @@ Use a dedicated API token. Do not reuse the `ansible@pve!provision` token.
 4. Give the role to the user and to the token on `/pool/patchwork`.
 5. Give the same role access to these paths:
    - `/storage/trunk-vms` with `Datastore.Audit Datastore.AllocateSpace`.
+   - `/storage/local-zfs` with `Datastore.Audit Datastore.AllocateSpace`, for the system disk of `spool`.
    - `/storage/local` with `Datastore.Audit Datastore.AllocateTemplate`, to download the ISO.
    - `/sdn/zones/<zone>/pwpriv` with `SDN.Use`. Use `SDN.Audit` on `/sdn`.
    - `/nodes/pve01` with `Sys.Audit`.

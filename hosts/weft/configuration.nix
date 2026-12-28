@@ -31,14 +31,17 @@ let
     ${name} = {
       serverName = k.domain;
       inherit listen;
-      locations."/" = {
-        # Blue/green (modules/krater, "Blue/green portal"): the slot serving now, from the upstream
-        # below, which each deploy switches.
-        proxyPass =
-          if k.blueGreen.enable then "http://${name}-web" else "http://127.0.0.1:${toString k.port}";
-        # More than the 1 MB nginx default, for form posts to the portal.
-        extraConfig = "client_max_body_size 50m;";
-      };
+      locations = {
+        "/" = {
+          # Blue/green (modules/krater, "Blue/green portal"): the slot serving now, from the upstream
+          # below, which each deploy switches.
+          proxyPass =
+            if k.blueGreen.enable then "http://${name}-web" else "http://127.0.0.1:${toString k.port}";
+          # More than the 1 MB nginx default, for form posts to the portal.
+          extraConfig = "client_max_body_size 50m;";
+        };
+      }
+      // lib.optionalAttrs k.shellGateway.enable (gatewayLocations k);
     };
     "${name}-storage" = {
       serverName = k.storage.domain;
@@ -53,6 +56,26 @@ let
       };
     };
   };
+  # The shell gateway's two WebSocket paths (Krater's docs/compute/shell.md), exactly: the rest of /shell/ and
+  # /runner/ stays with the portal, /runner/v1/shell/ended and /shell/v1/accept too. The gateway pings every 30 s,
+  # so a quiet shell stays open; Cloudflare's own limit is 100 s. proxyWebsockets sets headers in the location,
+  # which drops the ones from commonHttpConfig below, so they are set here again.
+  gatewayLocations =
+    k:
+    lib.genAttrs [ "= /shell/v1/connect" "= /runner/v1/shell" ] (_: {
+      proxyPass = "http://127.0.0.1:${toString k.shellGateway.port}";
+      proxyWebsockets = true;
+      extraConfig = ''
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+      '';
+    });
   # The upstream a blue/green instance's deploys switch (modules/krater).
   kraterUpstream =
     name: k:

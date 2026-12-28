@@ -67,6 +67,44 @@ let
         }
       ];
     }).config;
+  # Production with the shell gateway on, and staging with it but without blue/green, which it needs.
+  prodGateway =
+    (weft.extendModules {
+      modules = [
+        {
+          patchwork.services.krater-production = {
+            enable = lib.mkForce true;
+            weave.clientId = lib.mkForce "test-prod-client-id";
+            shellGateway.enable = true;
+          };
+        }
+      ];
+    }).config;
+  gatewayNoBlueGreen =
+    (weft.extendModules {
+      modules = [ { patchwork.services.krater.blueGreen.enable = lib.mkForce false; } ];
+    }).config;
+  # The vhost's locations: the portal's, and the gateway's two exact paths, nothing more.
+  gatewayPaths = [
+    "= /runner/v1/shell"
+    "= /shell/v1/connect"
+  ];
+  gatewayLocationsOk =
+    vhost: port:
+    lib.attrNames vhost.locations == [ "/" ] ++ gatewayPaths
+    && lib.all (
+      p:
+      let
+        l = vhost.locations.${p};
+      in
+      l.proxyPass == "http://127.0.0.1:${toString port}"
+      && l.proxyWebsockets
+      # proxyWebsockets' headers drop the inherited ones, so the location sets them again.
+      && lib.hasInfix "proxy_set_header Host $host;" l.extraConfig
+      && lib.hasInfix "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;" l.extraConfig
+      && lib.hasInfix "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;" l.extraConfig
+      && lib.hasInfix "proxy_read_timeout 120s;" l.extraConfig
+    ) gatewayPaths;
   mkEdge =
     extra:
     (nixosSystem {
@@ -154,6 +192,31 @@ let
       && lib.elem "multi-user.target" pvc.krater-prod-web.wantedBy
       && !(lib.elem "krater-prod-web.service" pvc.krater-prod-worker.partOf)
       && pvc.krater-prod-worker.serviceConfig.TimeoutStopSec == 150;
+    # The shell gateway (Krater's docs/compute/shell.md): staging only, on loopback, through nginx.
+    "staging runs the shell gateway" =
+      on.patchwork.services.krater.shellGateway.enable
+      && on.patchwork.services.krater.shellGateway.port == 3014
+      && units ? "krater-gateway.service"
+      && lib.elem "multi-user.target" svc.krater-gateway.wantedBy
+      && svc.krater-gateway.serviceConfig.Restart == "always"
+      && lib.elem "krater-web.service" svc.krater-gateway.after
+      # A restart of the portal that changes nothing must not end open shells.
+      && !(lib.elem "krater-web.service" svc.krater-gateway.wants)
+      && !(lib.elem "krater-web.service" svc.krater-gateway.partOf)
+      && !(lib.elem "krater-web.service" svc.krater-gateway.requires);
+    "staging sends the gateway its two paths only" = gatewayLocationsOk vhosts.krater 3014;
+    "production has no shell gateway" =
+      !on.patchwork.services.krater-production.shellGateway.enable
+      && !prod.patchwork.services.krater-production.shellGateway.enable
+      && !(prod.systemd.units ? "krater-prod-gateway.service")
+      && lib.attrNames pvhosts.krater-prod.locations == [ "/" ];
+    "a production gateway has its own port" =
+      prodGateway.patchwork.services.krater-production.shellGateway.port == 3015
+      && prodGateway.systemd.units ? "krater-prod-gateway.service"
+      && gatewayLocationsOk prodGateway.services.nginx.virtualHosts.krater-prod 3015;
+    "the shell gateway needs blue/green" = lib.any (
+      a: !a.assertion && lib.hasInfix "shellGateway needs blueGreen" a.message
+    ) gatewayNoBlueGreen.assertions;
     "storage vhost" =
       vhosts.krater-storage.serverName == "krater-staging-storage.patchworklabs.org"
       && vhosts.krater-storage.locations."/".proxyPass == "http://127.0.0.1:3011";
@@ -616,6 +679,29 @@ pkgs.runCommand "krater-weft" { } ''
   done
   # The portal runs detached, so only Docker can log it.
   grep -F -- '--log-driver journald' "$converge"
+
+  # The shell gateway: its unit logs it, it listens on loopback, and it asks the portal through nginx. It gets
+  # its own two variables and none of Krater's settings or secrets.
+  gw=${svc.krater-gateway.serviceConfig.ExecStart}
+  grep -F -- '--log-driver none' "$gw"
+  grep -F -- '--restart no' "$gw"
+  grep -F -- '--network host' "$gw"
+  grep -F -- '--add-host krater-staging.patchworklabs.org:127.0.0.1' "$gw"
+  grep -F 'KRATER_GATEWAY_PORTAL_URL=http://krater-staging.patchworklabs.org ' "$gw"
+  grep -F 'KRATER_GATEWAY_LISTEN=127.0.0.1:3014 ' "$gw"
+  grep -F '"$(cat /run/krater/image)"' "$gw"
+  grep -F '/app/gateway/dist/krater-gateway' "$gw"
+  absent '--env-file' "$gw"
+  absent "$hem" "$gw"
+  absent KRATER_DATABASE "$gw"
+  # A new release restarts it once, after it serves; the release that already serves leaves it be.
+  test "$(grep -cF 'try-restart krater-gateway.service' "$converge")" = 1
+  test "$(grep -nF 'try-restart krater-gateway.service' "$converge" | cut -d: -f1)" -gt \
+    "$(grep -nF 'serves from the $new slot' "$converge" | cut -d: -f1)"
+  # Production's converge is as it was without the gateway, and its own gateway restarts its own unit.
+  absent gateway "$pconverge"
+  grep -F 'try-restart krater-prod-gateway.service' ${prodGateway.systemd.services.krater-prod-web.serviceConfig.ExecStart}
+  grep -F 'KRATER_GATEWAY_LISTEN=127.0.0.1:3015 ' ${prodGateway.systemd.services.krater-prod-gateway.serviceConfig.ExecStart}
 
   # The CI deploy command takes one full SHA and nothing else, and puts the
   # old SHA back when the build fails.

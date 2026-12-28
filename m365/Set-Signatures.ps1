@@ -10,8 +10,8 @@
     Run it again after you add a person. It covers every person in org.json
     who has "aliases" (a Microsoft 365 mailbox).
 
-    Microsoft lists SignatureName, DefaultSignature and DefaultSignatureOnReply
-    but does not document them. So the script reads each mailbox back, and
+    Microsoft lists SignatureName, SignatureHtmlBody, DefaultSignature and
+    DefaultSignatureOnReply but does not document them. So the script reads each mailbox back, and
     stops at the first one where Exchange did not keep the signatures.
 .PARAMETER Identity
     Only these people (sam). Default: everybody.
@@ -113,17 +113,20 @@ foreach ($u in $people) {
     $written = @()
     foreach ($d in $use) {
         if ($PSCmdlet.ShouldProcess($upn, "Add signature '$($designs[$d])'")) {
-            Set-MailboxMessageConfiguration -Identity $upn -SignatureName $designs[$d] -SignatureHtml (Get-SignatureHtml $u $d)
+            Set-MailboxMessageConfiguration -Identity $upn -SignatureName $designs[$d] -SignatureHtmlBody (Get-SignatureHtml $u $d)
             $written += $d
         }
     }
     if ($written.Count) {
-        # If Exchange ignores the names, each read gives the same text or none.
-        $saved = @($written | ForEach-Object {
-                [string](Get-MailboxMessageConfiguration -Identity $upn -SignatureName $designs[$_]).SignatureHtml
+        # SignatureHtmlBody belongs to one named signature. SignatureHtml is the
+        # old mailbox signature, so it does not prove anything here.
+        $bodies = @($written | ForEach-Object {
+                [string](Get-Field (Get-MailboxMessageConfiguration -Identity $upn -SignatureName $designs[$_]) 'SignatureHtmlBody')
             } | Where-Object { $_ -like "*$($u.surname)*" } | Select-Object -Unique)
-        if ($saved.Count -ne $written.Count) {
-            throw "$upn : Exchange kept $($saved.Count) of $($written.Count) signatures, so this tenant does not support named signatures from PowerShell. Nobody after this person was changed. Use the signature page, or -Single."
+        $list = Get-Field (Get-MailboxMessageConfiguration -Identity $upn) 'SignaturesList' | Out-String -Width 4096
+        $listed = @($written | Where-Object { $list -like "*$($designs[$_])*" })
+        if ($bodies.Count -ne $written.Count -and $listed.Count -ne $written.Count) {
+            throw "$upn : Exchange shows $($bodies.Count) of $($written.Count) signatures, and lists $($listed.Count). Nobody after this person was changed. Look in Outlook first: they can be there. If not, use the signature page, or -Single. SignaturesList: $($list.Trim())"
         }
         Write-Host "SET     $upn  $($written.Count) signatures"
     }

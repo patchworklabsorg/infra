@@ -1,35 +1,24 @@
 # m365
 
-Email signatures for the Patchwork mailboxes in Exchange Online.
+Email signatures for the Patchwork mailboxes.
 
 | File | Contents |
 |---|---|
-| `Set-Signatures.ps1` | Adds the signatures to each mailbox. Supports `-WhatIf`. |
 | `signatures/*.html` | The four designs. `{{name}}`, `{{pronouns}}`, `{{title}}` and `{{email}}` come from `../ad/org.json`. |
+| `Set-Signatures.ps1` | Fallback: sets one design on mailboxes. |
 | `../tests/m365/run.ps1` | A test with fake Exchange commands. `nix flake check` runs it. |
 
-Each person can pick a design in Outlook. The script does not change a signature that the person made.
+## Add a signature
 
-## Run it
+Each person does this, also a new person after they get a mailbox:
 
-You need the ExchangeOnlineManagement module and an Exchange admin role.
+1. Open the [signature page](https://claude.ai/artifact/FahPoy34WC9RejxWzTdVKN). It is private, so its owner (Jasper) must share it with the person first.
+2. Pick your name, or type your details.
+3. Press Copy signature on the design that you want.
+4. In Outlook, open Settings, Accounts, Signatures. Make a new signature, paste, and save. Repeat for each design that you want.
 
-```powershell
-Connect-ExchangeOnline
-./Set-Signatures.ps1 -Identity mayonej -WhatIf   # read what it would do
-./Set-Signatures.ps1 -Identity mayonej           # one mailbox first
-./Set-Signatures.ps1                             # everybody
-```
+## Why an admin cannot do this
 
-Look at the first mailbox in Outlook before you run it for everybody. Add `-MakeDefault` to use Running stitch for new mail and Reply thread for replies.
+Exchange Online has the settings `SignatureName` and `SignatureHtmlBody`, which look like they add named signatures. We tested them on 2026-12-28. Exchange keeps one signature for each mailbox, and each write replaces the last one. `Get-MailboxMessageConfiguration` returns that one signature for every name.
 
-## If Exchange does not keep the signatures
-
-Microsoft lists the settings for named signatures but does not document them. The script reads each mailbox back and stops if they are not there. Then there are two choices:
-
-- Each person copies a design from the signature page into Outlook.
-- Turn off roaming signatures for the tenant and use `-Single seam`. This is documented, but it gives one design, replaces the mailbox signature, and works in Outlook on the web and new Outlook only.
-
-## A new person
-
-Add the person to `../ad/org.json` with `aliases`, and `pronouns` if they want them shown. After the account has a mailbox, run `./Set-Signatures.ps1 -Identity <sam>`. The signature shows the first alias, or the username if there is no alias.
+`Set-Signatures.ps1 -Design seam` sets that one signature. It works only when roaming signatures are off for the whole tenant, it replaces the mailbox signature, and it covers Outlook on the web and new Outlook only.

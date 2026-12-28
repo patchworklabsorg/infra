@@ -358,6 +358,8 @@ in
       # Job images don't move. They stay in the old bucket on SeaweedFS, so
       # don't delete it after the move.
       KRATER_COMPUTE_IMAGE_S3_BUCKET = "krater-compute";
+      # As in production, below. Here it follows the jobs' files to R2.
+      KRATER_RESULT_ARCHIVE_ENABLED = "true";
     }
     // lib.optionalAttrs hasPartnerSites {
       # SIFs share the 150 volumes above with the jobs' checkpoints and outputs.
@@ -369,8 +371,6 @@ in
       # docs/compute/sif-uploads.md, "Without scans"). Only a project that an
       # admin allows it, and only on providers that run SIFs, in the sandbox.
       KRATER_COMPUTE_SIF_UPLOADS_UNSCANNED = "true";
-      # As in production, below.
-      KRATER_RESULT_ARCHIVE_ENABLED = "true";
     };
 
     # weft has no MagicDNS. KRATER_DATABASE_URL names hem by its tailnet name
@@ -501,7 +501,10 @@ in
       # Keep a completed project's outputs, checkpoints and logs for Krater's
       # admins when its files are deleted (Krater's docs/compute/result-archive.md).
       # It covers projects completed from now on. It is in the compute bucket,
-      # with no backup, and only grows: it counts against storage.maxVolumes.
+      # with no backup, and only grows: with the other files there, it can reach
+      # the 150 GB where Krater stores no more images (above) before the storage
+      # alert opens. While it is on, Krater also keeps the old --code folders of
+      # real runs in every project.
       KRATER_RESULT_ARCHIVE_ENABLED = "true";
       # Private channel for the worker's admin alerts.
       KRATER_SLACK_ALERTS_CHANNEL_ID = "C0CF352PB17";

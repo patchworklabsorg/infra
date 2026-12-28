@@ -11,7 +11,7 @@ variable "node_name" {
 }
 
 variable "datastore_id" {
-  description = "Storage for VM disks. local-zfs is full, so use trunk-vms."
+  description = "Storage for VM disks. local-zfs is nearly full, so use trunk-vms. The exception is spool_disk_datastore_id."
   type        = string
   default     = "trunk-vms"
 }
@@ -150,6 +150,12 @@ variable "spool" {
     disk_gb   = 60
     ip        = "10.90.3.59"
   }
+}
+
+variable "spool_disk_datastore_id" {
+  description = "Storage for the system disk of spool. local-zfs is the SSD pool. It is nearly full, so the other disks in this folder stay on trunk-vms. The disk moved from trunk-vms on 2026-12-28, because the trunk HDDs made the desktop slow."
+  type        = string
+  default     = "local-zfs"
 }
 
 variable "spool_agent_installed" {

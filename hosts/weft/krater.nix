@@ -88,7 +88,9 @@ let
   prodStashEventsFile = ../../secrets/stash-krater-events.age;
   # Staging's R2 bucket for compute files: its login and its address (secrets.nix).
   r2File = ../../secrets/krater-staging-r2.age;
+  # The account's address is the same for both; production has its own login.
   r2EndpointFile = ../../secrets/krater-r2-endpoint.age;
+  prodR2File = ../../secrets/krater-r2.age;
   # Partner compute's sites file (see the comment at the top).
   partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
   hasPartnerSites = builtins.pathExists partnerSitesFile;
@@ -129,6 +131,18 @@ in
         file = prodStashEventsFile;
         mode = "400";
       };
+      # Production's R2 login (secrets.nix).
+      krater-r2 = {
+        file = prodR2File;
+        mode = "400";
+      };
+    })
+    # Both read the account's address, so it is declared once for either.
+    (lib.mkIf (prodEnable || builtins.pathExists envFile) {
+      krater-r2-endpoint = {
+        file = r2EndpointFile;
+        mode = "400";
+      };
     })
     (lib.mkIf (builtins.pathExists envFile) {
       krater-staging-env = {
@@ -153,10 +167,6 @@ in
       };
       krater-staging-r2 = {
         file = r2File;
-        mode = "400";
-      };
-      krater-r2-endpoint = {
-        file = r2EndpointFile;
         mode = "400";
       };
     })
@@ -231,6 +241,9 @@ in
         krater-prod-web.restartTriggers = [
           hash
           (builtins.hashFile "sha256" prodStashEventsFile)
+          # These replace the worker too, which also reads the R2 login and address.
+          (builtins.hashFile "sha256" prodR2File)
+          (builtins.hashFile "sha256" r2EndpointFile)
         ]
         ++ lib.optional hasProdPartnerSites (builtins.hashFile "sha256" prodPartnerSitesFile);
         krater-prod-worker.restartTriggers = [ hash ];
@@ -486,6 +499,11 @@ in
 
     # KRATER_STASH_EVENTS_SECRET, as on staging, with production's own value.
     webEnvironmentFiles = [ config.age.secrets.stash-krater-events.path ];
+    # Production's R2 login and KRATER_COMPUTE_S3_ENDPOINT_URL, as on staging.
+    extraEnvironmentFiles = [
+      config.age.secrets.krater-r2.path
+      config.age.secrets.krater-r2-endpoint.path
+    ];
 
     # The Ganymede Review app in the Patchwork workspace. Channel ids aren't
     # secret; the bot token and signing secret are in krater-env.age.
@@ -515,6 +533,16 @@ in
       # alert opens. While it is on, Krater also keeps the old --code folders of
       # real runs in every project.
       KRATER_RESULT_ARCHIVE_ENABLED = "true";
+      # The jobs' files move from SeaweedFS to R2, as on staging above: "old"
+      # until the copy is complete, then "new". When the move is finished,
+      # remove MOVE and OLD_BUCKET. Images, definition files' SIFs and the
+      # gallery stay on SeaweedFS, so don't delete the old bucket.
+      KRATER_COMPUTE_S3_MOVE = "old";
+      KRATER_COMPUTE_S3_OLD_BUCKET = "krater-compute";
+      KRATER_COMPUTE_S3_BUCKET = "krater-production-compute";
+      # The most that may be stored there, in GB: a limit on the cost.
+      KRATER_COMPUTE_S3_CAPACITY_GB = "1000";
+      KRATER_COMPUTE_IMAGE_S3_BUCKET = "krater-compute";
       # Private channel for the worker's admin alerts.
       KRATER_SLACK_ALERTS_CHANNEL_ID = "C0CF352PB17";
       # Accounts Krater adds to every project and reviewer channel: the

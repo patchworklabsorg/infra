@@ -352,6 +352,15 @@ let
       && lib.intersectLists kraterProd.extraEnvironmentFiles [ "/run/agenix/krater-staging-r2" ] == [ ]
       && lib.elem (builtins.hashFile "sha256" ../secrets/krater-r2.age) psvc.krater-prod-web.restartTriggers
       && lib.elem (builtins.hashFile "sha256" ../secrets/krater-r2-endpoint.age) psvc.krater-prod-web.restartTriggers;
+    # Images and models stop at 70%, so checkpoints keep 30% of the store.
+    "production keeps room for checkpoints" =
+      let
+        env = kraterProd.extraEnv;
+      in
+      env.KRATER_COMPUTE_IMAGE_RESERVE_PERCENT == "30"
+      &&
+        lib.toInt env.KRATER_COMPUTE_MODEL_STORE_PERCENT
+        <= 100 - lib.toInt env.KRATER_COMPUTE_IMAGE_RESERVE_PERCENT;
     "staging shows the staging marker" = on.patchwork.services.krater.extraEnv.KRATER_STAGING == "true";
     "production has no staging marker" =
       !(prod.patchwork.services.krater-production.extraEnv ? KRATER_STAGING);
@@ -630,7 +639,9 @@ pkgs.runCommand "krater-weft" { } ''
     grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
     grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
     absent /run/krater/ "$f"
-    absent IMAGE_RESERVE_PERCENT "$f"
+    # Its own reserve, never staging's.
+    grep -F -- '--env KRATER_COMPUTE_IMAGE_RESERVE_PERCENT=30 ' "$f"
+    absent IMAGE_RESERVE_PERCENT=70 "$f"
   done
   # Production's script does the same with its own names, ports, state and database host.
   pconverge=${pvc.krater-prod-web.serviceConfig.ExecStart}

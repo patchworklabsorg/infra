@@ -487,9 +487,10 @@ in
     compute.vastKeyFile = config.age.secrets.krater-vast-key.path;
     # Partner compute and teams' definition files, once the secret exists.
     # Images, models and definition files' SIFs share the 250 volumes above
-    # with checkpoints and outputs. Krater's own defaults hold here: it stores
-    # no more of them once the store is at 60% (150 GB), and models get at most
-    # 40% (100 GB).
+    # with checkpoints and outputs. Krater stores no more of them once the
+    # store is at 70% (175 GB, KRATER_COMPUTE_IMAGE_RESERVE_PERCENT below), and
+    # models get at most 50% (125 GB), so that two 60 GB models fit. That
+    # leaves 75 GB for checkpoints and outputs; R2 is the way to more.
     compute.partnerSitesFile =
       if hasProdPartnerSites then config.age.secrets.krater-partner-sites.path else null;
     compute.definitionFiles = hasProdPartnerSites;
@@ -543,6 +544,10 @@ in
       # The most that may be stored there, in GB: a limit on the cost.
       KRATER_COMPUTE_S3_CAPACITY_GB = "1000";
       KRATER_COMPUTE_IMAGE_S3_BUCKET = "krater-compute";
+      # See compute.partnerSitesFile above: images and models may fill the
+      # store up to 70%, and models up to 50% of it (Krater's defaults: 60, 40).
+      KRATER_COMPUTE_IMAGE_RESERVE_PERCENT = "30";
+      KRATER_COMPUTE_MODEL_STORE_PERCENT = "50";
       # Private channel for the worker's admin alerts.
       KRATER_SLACK_ALERTS_CHANNEL_ID = "C0CF352PB17";
       # Accounts Krater adds to every project and reviewer channel: the

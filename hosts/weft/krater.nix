@@ -363,7 +363,7 @@ in
       # patchworklabsorg/krater#330). MOVE says which of the two Krater writes
       # to: "old" (SeaweedFS) until the files are copied, then "new" (R2).
       # When the move is finished, remove MOVE and OLD_BUCKET.
-      KRATER_COMPUTE_S3_MOVE = "old";
+      KRATER_COMPUTE_S3_MOVE = "new";
       KRATER_COMPUTE_S3_OLD_BUCKET = "krater-compute";
       KRATER_COMPUTE_S3_BUCKET = "krater-staging-compute";
       # The most that may be stored there, in GB: a limit on the cost.

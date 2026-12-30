@@ -538,7 +538,7 @@ in
       # until the copy is complete, then "new". When the move is finished,
       # remove MOVE and OLD_BUCKET. Images, definition files' SIFs and the
       # gallery stay on SeaweedFS, so don't delete the old bucket.
-      KRATER_COMPUTE_S3_MOVE = "old";
+      KRATER_COMPUTE_S3_MOVE = "new";
       KRATER_COMPUTE_S3_OLD_BUCKET = "krater-compute";
       KRATER_COMPUTE_S3_BUCKET = "krater-production-compute";
       # The most that may be stored there, in GB: a limit on the cost.

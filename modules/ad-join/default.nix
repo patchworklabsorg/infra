@@ -35,6 +35,14 @@ let
   logonGroup = "lnx-${host}-users";
   sudoGroup = "lnx-${host}-admins";
   computerOU = "OU=Servers,OU=Patchwork,DC=patchwork,DC=internal";
+  # Seconds that sssd keeps a user or group (its own default). A task runs every
+  # 3/4 of this time, as sssd.conf(5) advises, and refreshes entries that expire
+  # soon. So name lookups seldom wait for AD. A login still asks AD, and after
+  # the DCs were down the next refresh can be a full period away.
+  # On 2026-12-29 on weft, lookups were slow, lnx-weft-admins had no name for a
+  # moment, and sudo refused a member ("user NOT in sudoers"). An expired entry
+  # on a slow disk is the likely cause, not a proven one.
+  entryCacheTimeout = 5400;
   # Has join delegation on computerOU.
   joinAccount = "svc-lnx-join";
 in
@@ -127,6 +135,8 @@ in
         ad_domain = ${domain}
         krb5_realm = ${realm}
         ad_server = ${lib.concatStringsSep ", " dcs}
+        entry_cache_timeout = ${toString entryCacheTimeout}
+        refresh_expired_interval = ${toString (entryCacheTimeout * 3 / 4)}
         cache_credentials = True
         krb5_store_password_if_offline = True
         ldap_id_mapping = True

@@ -63,4 +63,5 @@ if needs_elevation "${1:-}"; then
   fi
 fi
 
-exec terraform "$@"
+# This root uses HashiCorp Terraform, not OpenTofu.
+TF_BIN=terraform exec ../r2/run "$@"

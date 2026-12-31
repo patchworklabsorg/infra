@@ -22,13 +22,15 @@ Use one tool for each thing. Never manage one thing with two tools.
 | `github/` | The GitHub organization. |
 | `aws-org/` | The AWS organization: accounts, policies, access and budgets. |
 
-The `gcp-org` root exists now. The other roots come from separate changes.
-
 ## State
 
-Every root except `aws-org` uses the GCS backend. The bucket is `pwl-tfstate`. The prefix is the name of the root, for example `gcp-org`.
+Every root keeps its state in the Cloudflare R2 bucket `patchwork-tfstate` (account Patchwork Labs), key `<root>/terraform.tfstate`. The state does not depend on Google Cloud, AWS or the lab.
 
-`aws-org` uses the Cloudflare R2 bucket `patchwork-tfstate`, so AWS work does not depend on Google Cloud. See `aws-org/README.md`.
+The token is in 1Password, vault `Patchwork Labs`, item `Terraform state R2`. You need the 1Password CLI (`op`). The token reads and writes the state of every root, so treat it as an admin credential.
+
+Always use the `tf` script of the root, not plain `tofu` or `terraform`. R2 has no object versioning, so `./tf` saves a copy of the state to `~/.local/state/patchwork-tfstate/<root>/` before and after each command that writes. To restore a copy, run `./tf state push -force <file>`.
+
+Before 2026-12-31 the state was in the GCS bucket `pwl-tfstate`. The old objects are still there. Do not use them.
 
 ## Credentials
 
@@ -53,6 +55,6 @@ A super admin must add domain-wide delegation by hand. Terraform cannot do this 
 
 Run the format check from the repo root with `nix flake check`. Enter the dev shell with `nix develop`. The shell has `tofu` and `gcloud`.
 
-For `aws-org`, run `./tf <command>` in `terraform/aws-org/`. The wrapper finds the state in R2 and saves copies of it.
+In each root, run `./tf init` once, and then `./tf <command>`.
 
-For `gcp-org`, run `./tf <command>` in `terraform/gcp-org/`. The wrapper asks PAM for access before any command that writes.
+`gcp-org` uses HashiCorp Terraform. The other roots use OpenTofu. The `tf` script of `gcp-org` asks PAM for access before any command that writes.

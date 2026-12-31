@@ -29,7 +29,7 @@ The service account is `tf-workspace@<SEED_PROJECT>.iam.gserviceaccount.com`. Th
 1. Run `gcloud auth application-default login --impersonate-service-account=tf-workspace@<SEED_PROJECT>.iam.gserviceaccount.com`.
 2. Set `GOOGLEWORKSPACE_IMPERSONATED_USER_EMAIL` to a super admin address.
 3. Set `GOOGLEWORKSPACE_SERVICE_ACCOUNT` to the service account email.
-4. Give your identity read and write access to the state bucket `pwl-tfstate`.
+4. Get access to the state token in 1Password. See `terraform/README.md`.
 
 Do not create keys for the service account. The org policy blocks them.
 
@@ -45,12 +45,12 @@ Do not create keys for the service account. The org policy blocks them.
 The GAM script already created the OUs and the groups. Import them so Terraform does not try to create them again.
 
 1. Authenticate as described above.
-2. Run `tofu init`.
+2. Run `./tf init`.
 3. Read the IDs with `gam select patchwork print orgs allfields` and `gam select patchwork print groups`.
 4. Open `imports.tf`. Remove the leading `# ` from each block and set the real ID.
-5. Run `tofu plan -var customer_id=C0XXXXXXX`.
+5. Run `./tf plan -var customer_id=C0XXXXXXX`.
 6. Check that the plan shows imports. It must show no create for an item that exists.
-7. Run `tofu apply` only after review.
+7. Run `./tf apply` only after review.
 
 Terraform sets OU descriptions and group descriptions on the first apply. Each group has a one-line description. This can show as a small in-place update.
 

@@ -15,7 +15,7 @@ This root manages the Patchwork NixOS VMs on the Proxmox node `pve01`. It uses t
 | `hank` | 362 | 10.90.3.62 | 6 GB |
 | `twill` | 363 | 10.90.3.63 | 3 GB |
 
-hem, batting and weft are in the state (created with `qm create` and `tofu import`). To change one VM, target it, for example `tofu apply -target='proxmox_virtual_environment_vm.nixos["weft"]'`. A plan for an imported VM shows `agent.timeout` 15m to 2m. That value is only in the state.
+hem, batting and weft are in the state (created with `qm create` and `tofu import`). To change one VM, target it, for example `./tf apply -target='proxmox_virtual_environment_vm.nixos["weft"]'`. A plan for an imported VM shows `agent.timeout` 15m to 2m. That value is only in the state.
 
 Each VM matches `hosts/proxmox-vm.nix`:
 
@@ -130,7 +130,7 @@ Keep the ISO on the node only during the install. Delete `spool/out/` after the 
 5. Plan only the Windows resources:
 
    ```bash
-   tofu plan \
+   ./tf plan \
      -var create_spool=true \
      -var spool_unattend_iso_path=spool/out/autounattend.iso \
      -target=proxmox_virtual_environment_download_file.windows_installer \
@@ -185,7 +185,7 @@ The join is a manual step. The answer file does not join, because a join needs a
 1. Run the plan without `spool_unattend_iso_path`:
 
    ```bash
-   tofu plan -var create_spool=true \
+   ./tf plan -var create_spool=true \
      -target=proxmox_virtual_environment_file.spool_unattend_iso \
      -target=terraform_data.spool_unattend_cdrom
    ```
@@ -215,7 +215,7 @@ The Windows VMs `loom` (310), `spindle` (311), `bobbin` (312) and `shuttle` (314
 
 ## State
 
-The state is in the GCS bucket `pwl-tfstate`, prefix `proxmox`.
+The state is in the Cloudflare R2 bucket `patchwork-tfstate`. See `terraform/README.md`.
 
 ## Token
 
@@ -244,7 +244,7 @@ The default endpoint is `https://proxmox.hogwarts.dev/`. It is behind Cloudflare
 The API path may be behind Cloudflare Access. If it is, the provider cannot reach the API with only the API token. In that case, override the endpoint with the LAN address of pve01 over the VPN:
 
 ```bash
-terraform plan -var proxmox_endpoint=https://<pve01-lan-address>:8006/
+./tf plan -var proxmox_endpoint=https://<pve01-lan-address>:8006/
 ```
 
 ## Environment variables
@@ -253,7 +253,6 @@ terraform plan -var proxmox_endpoint=https://<pve01-lan-address>:8006/
 |---|---|
 | `PROXMOX_VE_API_TOKEN` | `terraform@pve!patchwork=<secret>` |
 | `PROXMOX_VE_INSECURE` | `true`, while pve01 uses a self-signed certificate |
-| `GOOGLE_APPLICATION_CREDENTIALS` or `gcloud auth application-default login` | Access to the state bucket |
 
 Do not write the token in a file or in a tfvars file.
 
@@ -265,7 +264,7 @@ All variables have defaults. To override one, use a `terraform.tfvars` file that
 cat > terraform.tfvars <<'VARS'
 proxmox_endpoint = "https://<pve01-lan-address>:8006/" # optional, see Endpoint
 VARS
-terraform init && terraform plan
+./tf init && ./tf plan
 ```
 
 Do not apply before you read the plan.

@@ -1,7 +1,15 @@
 locals {
   management_account_id = "498266654197"
+  infra_account_id      = "547465043465"
 
-  # The tags of each OU, account and budget override the default tags in versions.tf.
+  default_tags = {
+    project    = "aws-org"
+    env        = "prod"
+    owner      = "infra"
+    managed-by = "terraform"
+  }
+
+  # The tags of each OU, account and budget override default_tags.
   ous = {
     Infrastructure = {}
     Sandbox        = { env = "sandbox" }

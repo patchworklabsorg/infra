@@ -37,11 +37,22 @@ provider "aws" {
 
   # A resource for one account or environment overrides project and env.
   default_tags {
-    tags = {
-      project    = "aws-org"
-      env        = "prod"
-      owner      = "infra"
-      managed-by = "terraform"
-    }
+    tags = local.default_tags
+  }
+}
+
+# The infra account. Organizations made this role in it, and the management
+# account can assume it.
+provider "aws" {
+  alias               = "infra"
+  region              = "us-east-1"
+  allowed_account_ids = [local.infra_account_id]
+
+  assume_role {
+    role_arn = "arn:aws:iam::${local.infra_account_id}:role/OrganizationAccountAccessRole"
+  }
+
+  default_tags {
+    tags = local.default_tags
   }
 }

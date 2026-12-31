@@ -8,10 +8,11 @@ This root manages the AWS organization of Patchwork Labs. Everything is in `us-e
 - Central root access for the member accounts.
 - The service control policy `DenyLeaveAndCloseAccount`. It does not limit the management account.
 - The service control policy `DenyOutsideUsEast1`. In the OUs of `region_limited_ous` in `locals.tf`, it blocks regional services and new S3 buckets outside `us-east-1`. Global services are exempt.
+- The CloudTrail trail `patchwork-org`. It records the management events of all accounts and Regions. The logs are in an S3 bucket in the infra account for one year.
 - IAM Identity Center: the group `aws-admins`, its members, the permission set and the account assignments.
 - The budgets.
 
-The organization, OUs, accounts, `aws-admins`, the permission set, its policy and the account assignments have `prevent_destroy`.
+The organization, OUs, accounts, trail, log bucket, `aws-admins`, the permission set, its policy and the account assignments have `prevent_destroy`.
 
 It does not manage users. They sync from Entra by SCIM. Do not run workloads in the management account.
 
@@ -39,4 +40,4 @@ Keep `imports.tf`. If the state is lost, it adopts the original objects again.
 ## Conventions
 
 - Accounts: `patchwork-<project>-<env>` or `patchwork-<purpose>`.
-- Tags: `project`, `env`, `owner`, `managed-by=terraform`. The provider sets the default values in `versions.tf`. The root of the organization has no tags. The organization itself, the root access features, `aws-admins` and the assignments cannot have tags.
+- Tags: `project`, `env`, `owner`, `managed-by=terraform`. The default values are in `default_tags` in `locals.tf`. The root of the organization has no tags. The organization itself, the root access features, `aws-admins` and the assignments cannot have tags.

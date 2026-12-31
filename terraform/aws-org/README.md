@@ -7,6 +7,7 @@ This root manages the AWS organization of Patchwork Labs. Everything is in `us-e
 - The organization, its OUs and its accounts.
 - Central root access for the member accounts.
 - The service control policy `DenyLeaveAndCloseAccount`. It does not limit the management account.
+- The service control policy `DenyOutsideUsEast1`. It blocks all Regions except `us-east-1` in the OUs of `region_limited_ous` in `locals.tf`. Global services are exempt.
 - IAM Identity Center: the group `aws-admins`, its members, the permission set and the account assignments.
 - The budgets.
 

@@ -17,6 +17,7 @@ resource "aws_organizations_organizational_unit" "ou" {
 
   name      = each.key
   parent_id = aws_organizations_organization.org.roots[0].id
+  tags      = each.value
 
   lifecycle {
     prevent_destroy = true
@@ -29,6 +30,7 @@ resource "aws_organizations_account" "account" {
   name      = each.value.name
   email     = each.value.email
   parent_id = each.value.ou == null ? aws_organizations_organization.org.roots[0].id : aws_organizations_organizational_unit.ou[each.value.ou].id
+  tags      = each.value.tags
 
   lifecycle {
     prevent_destroy = true

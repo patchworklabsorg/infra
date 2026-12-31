@@ -38,4 +38,4 @@ Keep `imports.tf`. If the state is lost, it adopts the original objects again.
 ## Conventions
 
 - Accounts: `patchwork-<project>-<env>` or `patchwork-<purpose>`.
-- Tags: `project`, `env`, `owner`, `managed-by=terraform`. The objects do not have them yet.
+- Tags: `project`, `env`, `owner`, `managed-by=terraform`. The provider sets the default values in `versions.tf`. The organization, the root access features, `aws-admins` and the assignments cannot have tags.

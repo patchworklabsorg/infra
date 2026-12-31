@@ -6,6 +6,7 @@ resource "aws_budgets_budget" "budget" {
   time_unit    = "MONTHLY"
   limit_amount = each.value.limit
   limit_unit   = "USD"
+  tags         = each.value.tags
 
   dynamic "cost_filter" {
     for_each = each.value.account == null ? [] : [each.value.account]

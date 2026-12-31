@@ -26,10 +26,21 @@ resource "aws_s3_bucket_public_access_block" "cloudtrail" {
   restrict_public_buckets = true
 }
 
-resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail" {
+# Log validation shows that a log was changed or deleted. Versioning lets us get it back.
+resource "aws_s3_bucket_versioning" "cloudtrail" {
   provider = aws.infra
 
   bucket = aws_s3_bucket.cloudtrail.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail" {
+  provider = aws.infra
+
+  bucket = aws_s3_bucket_versioning.cloudtrail.bucket
 
   rule {
     id     = "expire-after-one-year"
@@ -41,15 +52,23 @@ resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail" {
       days = 365
     }
 
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
     abort_incomplete_multipart_upload {
       days_after_initiation = 7
     }
   }
 }
 
-# Only this trail can write to the bucket.
+# CloudTrail can write here only for this trail. An admin of the infra account can
+# also write and delete.
 resource "aws_s3_bucket_policy" "cloudtrail" {
   provider = aws.infra
+
+  # S3 can refuse two changes to one bucket at the same time.
+  depends_on = [aws_s3_bucket_public_access_block.cloudtrail]
 
   bucket = aws_s3_bucket.cloudtrail.id
 

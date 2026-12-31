@@ -8,7 +8,7 @@ This root manages the AWS organization of Patchwork Labs. Everything is in `us-e
 - Central root access for the member accounts.
 - The service control policy `DenyLeaveAndCloseAccount`. It does not limit the management account.
 - The service control policy `DenyOutsideUsEast1`. In the OUs of `region_limited_ous` in `locals.tf`, it blocks regional services and new S3 buckets outside `us-east-1`. Global services are exempt.
-- The CloudTrail trail `patchwork-org`. It records the management events of all accounts and Regions. The logs are in an S3 bucket in the infra account for one year.
+- The CloudTrail trail `patchwork-org`. It records the management events of all accounts and Regions. The logs are in an S3 bucket in the infra account for one year. Terraform reaches that account through its role `OrganizationAccountAccessRole`, so keep the role.
 - IAM Identity Center: the group `aws-admins`, its members, the permission set and the account assignments.
 - The budgets.
 
@@ -35,7 +35,7 @@ The token is in 1Password, vault `Patchwork Labs`, item `Terraform state R2`, wi
 
 R2 has no object versioning. `./tf` saves a copy to `~/.local/state/patchwork-tfstate/aws-org/` before and after each command that writes. To restore a copy, run `./tf state push -force <file>`. It replaces the state in R2, so check first that nobody else runs `./tf`.
 
-Keep `imports.tf`. If the state is lost, it adopts the original objects again.
+Keep `imports.tf`. If the state is lost, it adopts the original objects again. Adopt newer objects, such as the trail and its bucket, with `./tf import`.
 
 ## Conventions
 

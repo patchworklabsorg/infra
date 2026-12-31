@@ -31,7 +31,7 @@ The state is in the Cloudflare R2 bucket `patchwork-tfstate`, key `aws-org/terra
 
 The token is in 1Password, vault `Patchwork Labs`, item `Terraform state R2`, with the fields `access_key_id`, `secret_access_key` and `endpoint`. It has access to this bucket only.
 
-R2 has no object versioning. `./tf` saves a copy to `~/.local/state/patchwork-tfstate/aws-org/` before and after each command that writes. To restore a copy, run `./tf state push <file>`.
+R2 has no object versioning. `./tf` saves a copy to `~/.local/state/patchwork-tfstate/aws-org/` before and after each command that writes. To restore a copy, run `./tf state push -force <file>`. It replaces the state in R2, so check first that nobody else runs `./tf`.
 
 Keep `imports.tf`. If the state is lost, it adopts the original objects again.
 

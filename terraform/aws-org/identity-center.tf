@@ -30,6 +30,11 @@ resource "aws_identitystore_group" "aws_admins" {
 
   lifecycle {
     prevent_destroy = true
+
+    precondition {
+      condition     = length(local.aws_admins) > 0
+      error_message = "aws-admins must have a member, or nobody can sign in through it."
+    }
   }
 }
 

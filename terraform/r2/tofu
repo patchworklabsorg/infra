@@ -20,11 +20,12 @@ backup() {
     return 1
   fi
   # With no state, `state pull` prints nothing or a state without resources.
-  if [[ ! -s "$tmp" ]] || grep -Eq '"resources":[[:space:]]*\[\]' "$tmp"; then
+  # Each resource in a state has a "mode", managed or data.
+  if [[ ! -s "$tmp" ]] || ! grep -Eq '"mode":[[:space:]]*"(managed|data)"' "$tmp"; then
     rm -f "$tmp"
     if [[ "$1" == before && "${2:-}" != restore ]] && compgen -G "$dir/*.tfstate" > /dev/null; then
       echo "The state in R2 is empty, but $dir has copies with resources." >&2
-      echo "Restore the state with \`tofu state push\`, or move the copies away." >&2
+      echo "Restore the state with \`./tf state push\`, or move the copies away." >&2
       return 1
     fi
     echo "The state is empty, so there is no copy of it." >&2

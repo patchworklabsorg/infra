@@ -1,0 +1,38 @@
+# terraform/aws-org
+
+This root manages the AWS organization of Patchwork Labs. Everything is in `us-east-1`.
+
+## What it manages
+
+- The organization, its OUs and its accounts. Each has `prevent_destroy`.
+- Central root access for the member accounts.
+- The service control policy `DenyLeaveAndCloseAccount`. It does not limit the management account.
+- IAM Identity Center: the group `aws-admins`, its members, the permission set and the account assignments.
+- The budgets.
+
+It does not manage users. They sync from Entra by SCIM. Do not run workloads in the management account.
+
+One object is not in Terraform: the direct `AdministratorAccess` assignment of `mayonej` on the management account.
+
+## Set up
+
+1. Run `nix develop` in the repo root.
+2. Run `aws sso login --profile patchwork`.
+3. Create `terraform.tfvars` with `account_emails`. See `variables.tf`. Git ignores this file, because the repo is public.
+4. Run `./tf init`, then `./tf plan`.
+
+## State
+
+The state is in the Cloudflare R2 bucket `patchwork-tfstate`, key `aws-org/terraform.tfstate`. It does not depend on Google Cloud, AWS or the lab.
+
+The token is in 1Password, vault `Patchwork Labs`, item `Terraform state R2`, with the fields `access_key_id`, `secret_access_key` and `endpoint`. It has access to this bucket only.
+
+R2 has no object versioning. `./tf` saves a copy to `~/.local/state/patchwork-tfstate/aws-org/` before each command that writes.
+
+Keep `imports.tf`. If the state is lost, it adopts the original objects again.
+
+## Conventions
+
+- Accounts: `patchwork-<project>-<env>` or `patchwork-<purpose>`.
+- Emails: `aws+<name>@patchworklabs.org`.
+- Tags: `project`, `env`, `owner`, `managed-by=terraform`.

@@ -1,0 +1,6 @@
+# The R2 profile for the state backend of every root. Holds no secret:
+# r2/credentials reads the token from 1Password. The path is relative to the
+# root that runs tofu.
+[profile r2-tfstate]
+region = auto
+credential_process = ../r2/credentials

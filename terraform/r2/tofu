@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# OpenTofu for a root with its state in R2. Run it from the directory of the root.
+#   init    gets the R2 endpoint from 1Password
+#   apply, destroy, import, state rm|mv|push   save a copy of the state first
+# R2 has no object versioning, so the copies are the only way back.
+set -euo pipefail
+
+backup() {
+  local dir file
+  dir="${XDG_STATE_HOME:-$HOME/.local/state}/patchwork-tfstate/$(basename "$PWD")"
+  file="$dir/$(date -u +%Y%m%dT%H%M%SZ).tfstate"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  (umask 077 && tofu state pull > "$file")
+  if [[ -s "$file" ]]; then
+    echo "Saved the state to $file" >&2
+  else
+    rm -f "$file"
+    echo "No state yet, so there is no copy." >&2
+  fi
+}
+
+case "${1:-} ${2:-}" in
+  "init "*)
+    endpoint="$(op read "op://Patchwork Labs/Terraform state R2/endpoint")"
+    exec tofu "$@" -backend-config="endpoints={s3=\"$endpoint\"}"
+    ;;
+  "apply "* | "destroy "* | "import "* | "state rm" | "state mv" | "state push") backup ;;
+esac
+exec tofu "$@"

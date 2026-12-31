@@ -35,7 +35,7 @@ The token is in 1Password, vault `Patchwork Labs`, item `Terraform state R2`, wi
 
 R2 has no object versioning. `./tf` saves a copy to `~/.local/state/patchwork-tfstate/aws-org/` before and after each command that writes. To restore a copy, run `./tf state push -force <file>`. It replaces the state in R2, so check first that nobody else runs `./tf`.
 
-Keep `imports.tf`. If the state is lost, it adopts the original objects again. Adopt newer objects, such as the trail and its bucket, with `./tf import`.
+Keep `imports.tf`. If the state is lost, it adopts the original objects again. Before you apply, adopt newer objects, such as the trail and its bucket, with `TF_ALLOW_EMPTY_STATE=1 ./tf import`.
 
 ## Conventions
 

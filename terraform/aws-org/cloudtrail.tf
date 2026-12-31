@@ -26,7 +26,8 @@ resource "aws_s3_bucket_public_access_block" "cloudtrail" {
   restrict_public_buckets = true
 }
 
-# Log validation shows that a log was changed or deleted. Versioning lets us get it back.
+# Log validation shows that a log was changed or deleted. Versioning lets us
+# get it back for 30 days.
 resource "aws_s3_bucket_versioning" "cloudtrail" {
   provider = aws.infra
 

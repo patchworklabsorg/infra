@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# OpenTofu for a root with its state in R2. Run it from the directory of the
+# root, with the command first: `tofu apply -lock=false`, not `tofu -chdir=x apply`.
+#   init    gets the R2 endpoint from 1Password. `init -migrate-state` saves no
+#           copy: pull the old state by hand first.
+#   Commands that write the state save a copy of it before and after.
+# R2 has no object versioning, so the copies are the only way back.
+set -euo pipefail
+
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/patchwork-tfstate/$(basename "$PWD")"
+
+backup() {
+  local file tmp
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+  tmp="$(mktemp "$dir/.partial.XXXXXX")"
+  if ! tofu state pull > "$tmp"; then
+    rm -f "$tmp"
+    echo "Could not read the state, so there is no copy of it." >&2
+    return 1
+  fi
+  # With no state, `state pull` prints nothing or a state without resources.
+  # Each resource in a state has a "mode", managed or data.
+  if [[ ! -s "$tmp" ]] || ! grep -Eq '"mode":[[:space:]]*"(managed|data)"' "$tmp"; then
+    rm -f "$tmp"
+    if [[ "$1" == before && "${2:-}" != restore ]] && compgen -G "$dir/*.tfstate" > /dev/null; then
+      echo "The state in R2 is empty, but $dir has copies with resources." >&2
+      echo "Restore the state with \`./tf state push\`, or move the copies away." >&2
+      return 1
+    fi
+    echo "The state is empty, so there is no copy of it." >&2
+    return 0
+  fi
+  file="$dir/$(date -u +%Y%m%dT%H%M%SZ)-$1.tfstate"
+  mv "$tmp" "$file"
+  echo "Saved the state to $file" >&2
+}
+
+case "${1:-} ${2:-}" in
+  "init "*)
+    endpoint="$(op read "op://Patchwork Labs/Terraform state R2/endpoint")"
+    exec tofu "$@" -backend-config="endpoints={s3=\"$endpoint\"}"
+    ;;
+  "state push")
+    # This restores a lost state, so an empty state in R2 must not stop it.
+    backup before restore
+    ;;
+  "apply "* | "destroy "* | "import "* | "refresh "* | "taint "* | "untaint "* | \
+    "state rm" | "state mv" | "state replace-provider")
+    backup before
+    ;;
+  *) exec tofu "$@" ;;
+esac
+
+# A failed apply can write the state too, so save a copy in each case.
+status=0
+tofu "$@" || status=$?
+backup after || [[ $status -ne 0 ]] || status=1
+exit "$status"

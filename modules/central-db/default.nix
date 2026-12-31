@@ -76,12 +76,6 @@ let
       REVOKE ALL ON SCHEMA ${app} FROM PUBLIC;
     '') appNames
     + lib.concatStrings (
-      lib.mapAttrsToList (
-        app: a:
-        lib.concatMapStrings (e: "CREATE EXTENSION IF NOT EXISTS ${e} SCHEMA ${app};\n") a.extensions
-      ) cfg.apps
-    )
-    + lib.concatStrings (
       lib.mapAttrsToList (schema: s: ''
         CREATE SCHEMA IF NOT EXISTS ${schema} AUTHORIZATION ${s.owner};
         ALTER SCHEMA ${schema} OWNER TO ${s.owner};
@@ -103,6 +97,21 @@ let
         app: a:
         lib.concatMapStrings (s: "GRANT ${s}_read TO ${app};\n") a.read
         + lib.concatMapStrings (s: "GRANT ${s}_write TO ${app};\n") a.write
+      ) cfg.apps
+    )
+  );
+
+  # Its own step, after the passwords: a failure here fails the unit, but the
+  # other apps have their grants and passwords by then. IF NOT EXISTS ignores
+  # SCHEMA when the extension is already in another schema, so ALTER moves it.
+  extensionsSql = pkgs.writeText "central-db-extensions.sql" (
+    lib.concatStrings (
+      lib.mapAttrsToList (
+        app: a:
+        lib.concatMapStrings (e: ''
+          CREATE EXTENSION IF NOT EXISTS ${e} SCHEMA ${app};
+          ALTER EXTENSION ${e} SET SCHEMA ${app};
+        '') a.extensions
       ) cfg.apps
     )
   );
@@ -153,7 +162,9 @@ in
               description = "Shared schemas this app may read and write rows in.";
             };
             extensions = lib.mkOption {
-              type = lib.types.listOf ident;
+              # postgres runs the extension's script in a schema that the app
+              # controls, so add only extensions that PostgreSQL marks trusted.
+              type = lib.types.listOf (lib.types.enum [ "pg_trgm" ]);
               default = [ ];
               example = [ "pg_trgm" ];
               description = "PostgreSQL extensions to create in this app's schema.";
@@ -276,7 +287,10 @@ in
       after = [ "postgresql.service" ];
       requires = [ "postgresql.service" ];
       wantedBy = [ "multi-user.target" ];
-      restartTriggers = [ setupSql ];
+      restartTriggers = [
+        setupSql
+        extensionsSql
+      ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
@@ -286,6 +300,7 @@ in
       script = ''
         ${psql} -v ON_ERROR_STOP=1 -q -f ${setupSql}
         ${setPasswords}
+        ${psql} -v ON_ERROR_STOP=1 -q -d ${cfg.database} -f ${extensionsSql}
       '';
     };
 

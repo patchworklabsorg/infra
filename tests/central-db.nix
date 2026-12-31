@@ -67,7 +67,10 @@ pkgs.testers.runNixOSTest {
     db.succeed(sql("searcher", "searcher-pw", "CREATE INDEX ON doc USING gin (body gin_trgm_ops)"))
     db.fail(sql("searcher", "searcher-pw", "CREATE EXTENSION hstore"))
 
-    # The setup is idempotent.
+    # The setup is idempotent, and moves an extension that is in another schema.
+    db.succeed("su postgres -c 'psql -d patchwork_central -c \"ALTER EXTENSION pg_trgm SET SCHEMA public\"'")
+    db.succeed("systemctl restart central-db-setup.service")
+    db.succeed(sql("searcher", "searcher-pw", "CREATE INDEX ON doc USING gin (body gin_trgm_ops)"))
     db.succeed("systemctl restart central-db-setup.service")
     assert db.succeed(sql("selvage", "selvage-pw", "SELECT count(*) FROM people.person")).strip() == "2"
   '';

@@ -8,6 +8,9 @@ locals {
     Workloads      = {}
   }
 
+  # The OUs that can use us-east-1 only.
+  region_limited_ous = toset(["Sandbox"])
+
   # ou = null puts the account in the root. Only the management account is there.
   accounts = {
     management = { name = "Patchwork Labs", email = var.account_emails.management, ou = null, tags = {} }

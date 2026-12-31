@@ -24,7 +24,8 @@ let
         selvage.read = [ "people" ];
         # Stash (the archive): archives, captures, artifacts, audit events, GoodJob, Active Storage
         # rows. It stores requesters' Patchwork IDs only, so no shared schemas.
-        stash = { };
+        # pg_trgm: the trigram indexes of the archive search.
+        stash.extensions = [ "pg_trgm" ];
       }
       // (if kraterProduction then { inherit krater; } else { });
       # Apps on staging (hem) only, until they have a production instance. skein

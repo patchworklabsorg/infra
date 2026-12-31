@@ -12,6 +12,11 @@
 #     and <schema>_write, carry the grants. Apps get them through `read` and
 #     `write` in their `apps` entry. Default privileges cover tables the owner
 #     creates later.
+#   - An app cannot create a PostgreSQL extension: that needs CREATE on the
+#     database, and the app has CONNECT only. `extensions` in its `apps` entry
+#     creates them as postgres, in the app's own schema, so they are on its
+#     search_path. An extension exists once per database, so two apps cannot
+#     list the same one.
 #   - PUBLIC has no CONNECT on the database and no CREATE on `public`.
 #
 # This module never creates tables. Apps own their schemas' contents.
@@ -70,6 +75,12 @@ let
       CREATE SCHEMA IF NOT EXISTS ${app} AUTHORIZATION ${app};
       REVOKE ALL ON SCHEMA ${app} FROM PUBLIC;
     '') appNames
+    + lib.concatStrings (
+      lib.mapAttrsToList (
+        app: a:
+        lib.concatMapStrings (e: "CREATE EXTENSION IF NOT EXISTS ${e} SCHEMA ${app};\n") a.extensions
+      ) cfg.apps
+    )
     + lib.concatStrings (
       lib.mapAttrsToList (schema: s: ''
         CREATE SCHEMA IF NOT EXISTS ${schema} AUTHORIZATION ${s.owner};
@@ -140,6 +151,12 @@ in
               type = lib.types.listOf ident;
               default = [ ];
               description = "Shared schemas this app may read and write rows in.";
+            };
+            extensions = lib.mkOption {
+              type = lib.types.listOf ident;
+              default = [ ];
+              example = [ "pg_trgm" ];
+              description = "PostgreSQL extensions to create in this app's schema.";
             };
           };
         }
@@ -214,6 +231,12 @@ in
           }) (a.read ++ a.write)
         ) cfg.apps
       )
+      ++ [
+        {
+          assertion = lib.allUnique (lib.concatMap (a: a.extensions) (builtins.attrValues cfg.apps));
+          message = "patchwork.centralDb.apps: an extension exists once per database, so only one app can list it.";
+        }
+      ]
       ++ map (app: {
         assertion = !(cfg.sharedSchemas ? ${app});
         message = "patchwork.centralDb: ${app} is both an app and a shared schema.";

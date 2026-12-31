@@ -1,6 +1,7 @@
 # These objects were made by hand on 2026-12-30. The import blocks adopt them
 # into state. Keep this file: R2 has no versioning, and
-# these blocks rebuild the state if it is lost.
+# these blocks rebuild the state if it is lost. The maps list only the objects of
+# that day: do not add new ones.
 
 locals {
   import_sso     = "arn:aws:sso:::instance/ssoins-72235b5d9d46456e"
@@ -8,6 +9,8 @@ locals {
   import_store   = "d-90666b08c8"
   import_group   = "d45894e8-d081-708d-d83b-4e903ebb4cf0"
   import_members = { "mayonej@patchworklabs.org" = "c428d458-a011-70b6-0f12-9f7f10d48ba2" }
+
+  import_budgets = toset(["zero-spend", "monthly-20", "sandbox-10"])
 
   import_ous = {
     Infrastructure = "ou-7cff-g0blzdd0"
@@ -60,7 +63,7 @@ import {
 }
 
 import {
-  for_each = local.import_members
+  for_each = { for k, v in local.import_members : k => v if contains(local.aws_admins, k) }
   to       = aws_identitystore_group_membership.aws_admins[each.key]
   id       = "${local.import_store}/${each.value}"
 }
@@ -82,7 +85,7 @@ import {
 }
 
 import {
-  for_each = local.budgets
+  for_each = setintersection(local.import_budgets, keys(local.budgets))
   to       = aws_budgets_budget.budget[each.key]
   id       = "498266654197:${each.key}"
 }

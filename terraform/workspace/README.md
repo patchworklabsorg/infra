@@ -50,7 +50,7 @@ The GAM script already created the OUs and the groups. Import them so Terraform 
 4. Open `imports.tf`. Remove the leading `# ` from each block and set the real ID.
 5. Run `./tf plan -var customer_id=C0XXXXXXX`.
 6. Check that the plan shows imports. It must show no create for an item that exists.
-7. Run `./tf apply` only after review.
+7. Run `TF_ALLOW_EMPTY_STATE=1 ./tf apply -var customer_id=C0XXXXXXX` only after review. The variable is for the first apply only.
 
 Terraform sets OU descriptions and group descriptions on the first apply. Each group has a one-line description. This can show as a small in-place update.
 

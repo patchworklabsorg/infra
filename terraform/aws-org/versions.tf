@@ -34,4 +34,14 @@ terraform {
 provider "aws" {
   region              = "us-east-1"
   allowed_account_ids = [local.management_account_id]
+
+  # A resource for one account or environment overrides project and env.
+  default_tags {
+    tags = {
+      project    = "aws-org"
+      env        = "prod"
+      owner      = "infra"
+      managed-by = "terraform"
+    }
+  }
 }

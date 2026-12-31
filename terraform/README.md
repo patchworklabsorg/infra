@@ -55,7 +55,7 @@ A super admin must add domain-wide delegation by hand. Terraform cannot do this 
 
 ## Commands
 
-Run the format check from the repo root with `nix flake check`. Enter the dev shell with `nix develop`. The shell has `tofu` and `gcloud`.
+Run the format check from the repo root with `nix flake check`. Enter the dev shell with `nix develop`. The shell has `tofu` and `gcloud`. It does not have `op`, or the `terraform` 1.11 or newer that `gcp-org` needs: install them on the machine.
 
 In each root, run `./tf init` once, and then `./tf <command>`.
 

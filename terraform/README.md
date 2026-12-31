@@ -30,7 +30,9 @@ The token is in 1Password, vault `Patchwork Labs`, item `Terraform state R2`. Yo
 
 Always use the `tf` script of the root, not plain `tofu` or `terraform`. R2 has no object versioning, so `./tf` saves a copy of the state to `~/.local/state/patchwork-tfstate/<root>/` before and after each command that writes. To restore a copy, run `./tf state push -force <file>`.
 
-Before 2026-12-31 the state was in the GCS bucket `pwl-tfstate`. The old objects are still there. Do not use them.
+`./tf` refuses to write when the state is empty. For the first apply of a new root, such as `workspace`, set `TF_ALLOW_EMPTY_STATE=1`.
+
+Before 2026-12-31 the state was in the GCS bucket `pwl-tfstate`. The old objects are still there. Do not use them. In a checkout from before that date, run `./tf init -reconfigure` in each root.
 
 ## Credentials
 

@@ -63,7 +63,7 @@ The install is hands-off. A small answer ISO holds `autounattend.xml`. Terraform
 ```mermaid
 flowchart LR
   B["build-unattend.sh"] --> I["spool/out/autounattend.iso"]
-  I --> U["tofu apply: upload to local:iso"]
+  I --> U["./tf apply: upload to local:iso"]
   U --> V["VM spool, stopped, Windows ISO on ide2"]
   V --> A["attach-unattend.sh: ide0 = answer ISO, start, Enter"]
   A --> W["Windows Setup + spool-setup.ps1"]
@@ -271,7 +271,7 @@ Do not apply before you read the plan.
 
 ## Installer ISO
 
-The root uploads the Patchwork installer ISO to `local` storage on `pve01`. The VMs boot from it. The ISO is the NixOS minimal ISO with the admin SSH keys on root, so nixos-anywhere connects at once. It also runs the QEMU guest agent, so `tofu output ipv4_addresses` shows the DHCP address.
+The root uploads the Patchwork installer ISO to `local` storage on `pve01`. The VMs boot from it. The ISO is the NixOS minimal ISO with the admin SSH keys on root, so nixos-anywhere connects at once. It also runs the QEMU guest agent, so `./tf output ipv4_addresses` shows the DHCP address.
 
 Build the ISO before you apply:
 

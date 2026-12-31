@@ -150,8 +150,8 @@ Remove the `failed-rev` file to try a commit again. A manual `deploy .#<host>` s
 The installer ISO has the admin SSH keys on root. Nobody types in the Proxmox console. The keys come from `modules/common/keys.nix`, the same file the host accounts use.
 
 1. Build the ISO: `nix build .#installer-iso -o result-installer`. The build needs an x86_64-linux builder. On macOS, use a Linux builder in `/etc/nix/machines`, or pass `--builders 'ssh-ng://<user>@<linux-host> x86_64-linux'`. You can also run the command on a Linux host.
-2. Create or update the VM: `cd terraform/proxmox && tofu apply`. Terraform uploads the ISO and boots the VM from it. The guest agent reports the DHCP address.
-3. Read the address: `tofu output ipv4_addresses`. If the list is empty, wait one minute, run `tofu refresh`, and read again.
+2. Create or update the VM: `cd terraform/proxmox && ./tf apply`. Terraform uploads the ISO and boots the VM from it. The guest agent reports the DHCP address.
+3. Read the address: `./tf output ipv4_addresses`. If the list is empty, wait one minute, run `./tf refresh`, and read again.
 4. Install: `nixos-anywhere --flake .#<host> --build-on remote --target-host root@<ip>`.
 5. Add the host key to `secrets/ad-join.age`. See "Login".
 
@@ -330,7 +330,7 @@ Do the steps in this order.
 1. Merge patchworklabsorg/quilt#35. Wait until `image.yml` pushes `ghcr.io/patchworklabsorg/quilt:main`. An older image has no `staging` environment and does not boot.
 2. Free 2 GiB of memory on pve01. Make sure that VMID 358 and `10.90.3.58` are free.
 3. Prepare AD for hem. Run `cd ansible && ansible-playbook ad.yml -t host-groups`. Add the A record for hem in AD DNS. See "Login".
-4. Create the VM: `cd terraform/proxmox && tofu apply -target='proxmox_virtual_environment_vm.nixos["hem"]'`. Read the address with `tofu output ipv4_addresses`.
+4. Create the VM: `cd terraform/proxmox && ./tf apply -target='proxmox_virtual_environment_vm.nixos["hem"]'`. Read the address with `./tf output ipv4_addresses`.
 5. Install hem: `nixos-anywhere --flake .#hem --build-on remote --target-host root@<ip>`.
 6. Join hem to the tailnet. Make sure that the tailnet policy lets batting (`tag:patchwork-quilt`) reach `hem:5433`.
 7. Get the host key: `ssh-keyscan -t ed25519 10.90.3.58`. Add it as `hem` in `secrets/secrets.nix`. Add `hem` to `restricted-staging-quilt.age` and `ad-join.age`. Remove the TODO.

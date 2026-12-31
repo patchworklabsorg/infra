@@ -15,6 +15,7 @@ pkgs.testers.runNixOSTest {
           weave = { };
           selvage.read = [ "people" ];
           writer.write = [ "people" ];
+          searcher.extensions = [ "pg_trgm" ];
         };
         sharedSchemas.people.owner = "weave";
         passwordDir = "/etc/central-db-pw";
@@ -26,6 +27,7 @@ pkgs.testers.runNixOSTest {
         "central-db-pw/weave".text = "weave-pw";
         "central-db-pw/selvage".text = "selvage-pw";
         "central-db-pw/writer".text = "writer-pw";
+        "central-db-pw/searcher".text = "searcher-pw";
       };
       environment.systemPackages = [ pkgs.postgresql_18 ];
     };
@@ -60,7 +62,15 @@ pkgs.testers.runNixOSTest {
     db.fail(sql("writer", "writer-pw", "ALTER TABLE people.person ADD COLUMN x int"))
     db.fail(sql("writer", "writer-pw", "SELECT * FROM selvage.t"))
 
-    # The setup is idempotent.
+    # An app uses its extension without a schema prefix, and cannot add one itself.
+    db.succeed(sql("searcher", "searcher-pw", "CREATE TABLE doc (body text)"))
+    db.succeed(sql("searcher", "searcher-pw", "CREATE INDEX ON doc USING gin (body gin_trgm_ops)"))
+    db.fail(sql("searcher", "searcher-pw", "CREATE EXTENSION hstore"))
+
+    # The setup is idempotent, and moves an extension that is in another schema.
+    db.succeed("su postgres -c 'psql -d patchwork_central -c \"ALTER EXTENSION pg_trgm SET SCHEMA public\"'")
+    db.succeed("systemctl restart central-db-setup.service")
+    db.succeed(sql("searcher", "searcher-pw", "CREATE INDEX ON doc USING gin (body gin_trgm_ops)"))
     db.succeed("systemctl restart central-db-setup.service")
     assert db.succeed(sql("selvage", "selvage-pw", "SELECT count(*) FROM people.person")).strip() == "2"
   '';

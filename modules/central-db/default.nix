@@ -12,6 +12,11 @@
 #     and <schema>_write, carry the grants. Apps get them through `read` and
 #     `write` in their `apps` entry. Default privileges cover tables the owner
 #     creates later.
+#   - An app cannot create a PostgreSQL extension: that needs CREATE on the
+#     database, and the app has CONNECT only. `extensions` in its `apps` entry
+#     creates them as postgres, in the app's own schema, so they are on its
+#     search_path. An extension exists once per database, so two apps cannot
+#     list the same one.
 #   - PUBLIC has no CONNECT on the database and no CREATE on `public`.
 #
 # This module never creates tables. Apps own their schemas' contents.
@@ -96,6 +101,21 @@ let
     )
   );
 
+  # Its own step, after the passwords: a failure here fails the unit, but the
+  # other apps have their grants and passwords by then. IF NOT EXISTS ignores
+  # SCHEMA when the extension is already in another schema, so ALTER moves it.
+  extensionsSql = pkgs.writeText "central-db-extensions.sql" (
+    lib.concatStrings (
+      lib.mapAttrsToList (
+        app: a:
+        lib.concatMapStrings (e: ''
+          CREATE EXTENSION IF NOT EXISTS ${e} SCHEMA ${app};
+          ALTER EXTENSION ${e} SET SCHEMA ${app};
+        '') a.extensions
+      ) cfg.apps
+    )
+  );
+
   setPasswords = lib.concatMapStrings (app: ''
     if [ -r ${cfg.passwordDir}/${app} ]; then
       printf "ALTER ROLE ${app} PASSWORD :'pw';\n" \
@@ -140,6 +160,14 @@ in
               type = lib.types.listOf ident;
               default = [ ];
               description = "Shared schemas this app may read and write rows in.";
+            };
+            extensions = lib.mkOption {
+              # postgres runs the extension's script in a schema that the app
+              # controls, so add only extensions that PostgreSQL marks trusted.
+              type = lib.types.listOf (lib.types.enum [ "pg_trgm" ]);
+              default = [ ];
+              example = [ "pg_trgm" ];
+              description = "PostgreSQL extensions to create in this app's schema.";
             };
           };
         }
@@ -214,6 +242,12 @@ in
           }) (a.read ++ a.write)
         ) cfg.apps
       )
+      ++ [
+        {
+          assertion = lib.allUnique (lib.concatMap (a: a.extensions) (builtins.attrValues cfg.apps));
+          message = "patchwork.centralDb.apps: an extension exists once per database, so only one app can list it.";
+        }
+      ]
       ++ map (app: {
         assertion = !(cfg.sharedSchemas ? ${app});
         message = "patchwork.centralDb: ${app} is both an app and a shared schema.";
@@ -253,7 +287,10 @@ in
       after = [ "postgresql.service" ];
       requires = [ "postgresql.service" ];
       wantedBy = [ "multi-user.target" ];
-      restartTriggers = [ setupSql ];
+      restartTriggers = [
+        setupSql
+        extensionsSql
+      ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
@@ -263,6 +300,7 @@ in
       script = ''
         ${psql} -v ON_ERROR_STOP=1 -q -f ${setupSql}
         ${setPasswords}
+        ${psql} -v ON_ERROR_STOP=1 -q -d ${cfg.database} -f ${extensionsSql}
       '';
     };
 

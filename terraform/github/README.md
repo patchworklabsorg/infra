@@ -16,7 +16,7 @@ It does not manage repo contents, secrets, Actions variables, webhooks or two-fa
 
 Every repository has `prevent_destroy` and `archive_on_destroy = true`. Org members have `prevent_destroy`.
 
-State is in the GCS bucket `pwl-tfstate`, prefix `github`.
+State is in the Cloudflare R2 bucket `patchwork-tfstate`. See `terraform/README.md`.
 
 ## Auth
 
@@ -35,16 +35,16 @@ The token owner must be an owner of the org. Use one of these token types:
 
 Rulesets with a `User` bypass actor and team changes need org owner rights.
 
-You also need access to the GCS bucket. Run `gcloud auth application-default login`.
+You also need the state token from 1Password. See `terraform/README.md`.
 
 ## First plan
 
 The `import` blocks in `imports.tf` adopt the existing objects. The first plan must import them and change nothing.
 
-1. Run `tofu init`.
-2. Run `tofu plan`.
+1. Run `./tf init`.
+2. Run `./tf plan`.
 3. Check that the plan shows imports only. Fix `locals.tf` if it shows a change.
-4. Run `tofu apply`.
+4. Run `./tf apply`.
 5. Delete `imports.tf` in a later PR.
 
 Expect small in-place updates on the first plan for provider-only fields, for example `archive_on_destroy`. The provider cannot read them from GitHub. These updates send the same values that GitHub already has.
@@ -54,7 +54,7 @@ Two things are not in the provider schema, so this root cannot manage them: the 
 ## Add a repository
 
 1. Add an entry to `local.repos` in `locals.tf`.
-2. Run `tofu plan`. The plan creates the repository.
+2. Run `./tf plan`. The plan creates the repository.
 3. To give a team access, add the repository to `local.team_repos`.
 4. To require a review on the default branch, add an entry to `local.rulesets`.
 5. A public repository gets a merge queue. See the next section.
@@ -77,7 +77,7 @@ The queue blocks direct pushes to the default branch. Org owners can bypass it. 
 
 1. Add the user name and role to the team in `local.team_members`.
 2. If the user is not in the org, add the user to `local.org_members` first.
-3. Run `tofu plan` and `tofu apply`.
+3. Run `./tf plan` and `./tf apply`.
 
 To add a team, add an entry to `local.teams`. Set `parent` to another team key or `null`.
 

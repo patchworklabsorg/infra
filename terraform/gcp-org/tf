@@ -12,11 +12,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 ORG="839523354890"
 ENT="${PAM_ENTITLEMENT:-org-admin}"
 DURATION="${PAM_DURATION:-3600s}"
-ME="$(gcloud config get-value account 2>/dev/null)"
 
+# The state is in R2, so a command that writes only the state needs no grant.
 needs_elevation() {
   case "${1:-}" in
-    apply|destroy|import|state|taint|untaint|force-unlock) return 0 ;;
+    apply|destroy|import) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -27,6 +27,7 @@ grant_state() {
 }
 
 if needs_elevation "${1:-}"; then
+  ME="$(gcloud config get-value account 2>/dev/null)"
   # Reuse any open grant (active or still activating) instead of requesting a new one.
   open_grant="$(gcloud beta pam grants list --entitlement="$ENT" --location=global \
     --organization="$ORG" --format="value(name.basename(),state,requester)" \
@@ -63,4 +64,5 @@ if needs_elevation "${1:-}"; then
   fi
 fi
 
-exec terraform "$@"
+# This root uses HashiCorp Terraform, not OpenTofu.
+TF_BIN=terraform exec ../r2/run "$@"

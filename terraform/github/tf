@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# OpenTofu with the state in R2: ./tf init | plan | apply
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+exec ../r2/run "$@"

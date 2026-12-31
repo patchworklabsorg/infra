@@ -9,7 +9,7 @@ output "vms" {
 }
 
 output "ipv4_addresses" {
-  description = "Addresses the guest agent reports for each VM, without loopback. A new VM on the installer ISO shows its DHCP address here. Run tofu refresh if the list is empty."
+  description = "Addresses the guest agent reports for each VM, without loopback. A new VM on the installer ISO shows its DHCP address here. Run ./tf refresh if the list is empty."
   value = {
     for name, vm in proxmox_virtual_environment_vm.nixos : name => [
       for ip in flatten(vm.ipv4_addresses) : ip if !startswith(ip, "127.")

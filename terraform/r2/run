@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# OpenTofu for a root with its state in R2. Run it from the directory of the
-# root, with the command first: `tofu apply -lock=false`, not `tofu -chdir=x apply`.
-#   init    gets the R2 endpoint from 1Password. `init -migrate-state` saves no
-#           copy: pull the old state by hand first.
+# OpenTofu, or $TF_BIN, for a root with its state in R2. Each root has a `tf`
+# script that runs this in its directory. Put the command first:
+# `./tf apply -lock=false`, not `./tf -chdir=x apply`.
+#   init    gets the R2 endpoint from 1Password. It refuses -migrate-state,
+#           which can replace the state in R2 with an old one.
 #   Commands that write the state save a copy of it before and after.
 # R2 has no object versioning, so the copies are the only way back.
 set -euo pipefail
+
+bin="${TF_BIN:-tofu}"
 
 dir="${XDG_STATE_HOME:-$HOME/.local/state}/patchwork-tfstate/$(basename "$PWD")"
 
@@ -14,7 +17,7 @@ backup() {
   mkdir -p "$dir"
   chmod 700 "$dir"
   tmp="$(mktemp "$dir/.partial.XXXXXX")"
-  if ! tofu state pull > "$tmp"; then
+  if ! "$bin" state pull > "$tmp"; then
     rm -f "$tmp"
     echo "Could not read the state, so there is no copy of it." >&2
     return 1
@@ -23,9 +26,10 @@ backup() {
   # Each resource in a state has a "mode", managed or data.
   if [[ ! -s "$tmp" ]] || ! grep -Eq '"mode":[[:space:]]*"(managed|data)"' "$tmp"; then
     rm -f "$tmp"
-    if [[ "$1" == before && "${2:-}" != restore ]] && compgen -G "$dir/*.tfstate" > /dev/null; then
-      echo "The state in R2 is empty, but $dir has copies with resources." >&2
-      echo "Restore the state with \`./tf state push\`, or move the copies away." >&2
+    if [[ "$1" == before && "${2:-}" != restore && -z "${TF_ALLOW_EMPTY_STATE:-}" ]]; then
+      echo "The state in R2 is empty, so this command could create everything again." >&2
+      echo "Restore the state with \`./tf state push <file>\`. Copies: $dir" >&2
+      echo "For the first apply of a new root, set TF_ALLOW_EMPTY_STATE=1." >&2
       return 1
     fi
     echo "The state is empty, so there is no copy of it." >&2
@@ -38,8 +42,14 @@ backup() {
 
 case "${1:-} ${2:-}" in
   "init "*)
+    for arg in "$@"; do
+      if [[ "$arg" == -migrate-state* || "$arg" == --migrate-state* || "$arg" == -force-copy* || "$arg" == --force-copy* ]]; then
+        echo "Refused: $arg can replace the state in R2 with an old one. Use -reconfigure." >&2
+        exit 1
+      fi
+    done
     endpoint="$(op read "op://Patchwork Labs/Terraform state R2/endpoint")"
-    exec tofu "$@" -backend-config="endpoints={s3=\"$endpoint\"}"
+    exec "$bin" "$@" -backend-config="endpoints={s3=\"$endpoint\"}"
     ;;
   "state push")
     # This restores a lost state, so an empty state in R2 must not stop it.
@@ -49,11 +59,11 @@ case "${1:-} ${2:-}" in
     "state rm" | "state mv" | "state replace-provider")
     backup before
     ;;
-  *) exec tofu "$@" ;;
+  *) exec "$bin" "$@" ;;
 esac
 
 # A failed apply can write the state too, so save a copy in each case.
 status=0
-tofu "$@" || status=$?
+"$bin" "$@" || status=$?
 backup after || [[ $status -ne 0 ]] || status=1
 exit "$status"

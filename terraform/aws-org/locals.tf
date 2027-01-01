@@ -1,7 +1,15 @@
 locals {
   management_account_id = "498266654197"
+  infra_account_id      = "547465043465"
 
-  # The tags of each OU, account and budget override the default tags in versions.tf.
+  default_tags = {
+    project    = "aws-org"
+    env        = "prod"
+    owner      = "infra"
+    managed-by = "terraform"
+  }
+
+  # The tags of each OU, account and budget override default_tags.
   ous = {
     Infrastructure = {}
     Sandbox        = { env = "sandbox" }
@@ -21,7 +29,8 @@ locals {
   # An alert goes to budget_email when the actual cost is above the threshold.
   budget_email = "mayonej@patchworklabs.org"
   budgets = {
-    zero-spend = { limit = "1.0", threshold = 0.01, threshold_type = "ABSOLUTE_VALUE", account = null, tags = {} }
+    # The CloudTrail logs cost about $0.20 to $0.50 a month, so this alert starts at $1.
+    zero-spend = { limit = "1.0", threshold = 1, threshold_type = "ABSOLUTE_VALUE", account = null, tags = {} }
     monthly-20 = { limit = "20.0", threshold = 80, threshold_type = "PERCENTAGE", account = null, tags = {} }
     sandbox-10 = { limit = "10.0", threshold = 80, threshold_type = "PERCENTAGE", account = "sandbox", tags = { project = "sandbox", env = "sandbox" } }
   }

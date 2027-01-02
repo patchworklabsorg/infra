@@ -185,6 +185,9 @@ pkgs.testers.runNixOSTest {
 
     # byhand: a keytab made between two retries.
     byhand.wait_until_succeeds("test $(grep -c join /run/adcli-calls) -ge 2", timeout=180)
+    byhand.wait_until_succeeds(
+        "test $(systemctl show ad-join -p SubState --value) = auto-restart", timeout=30
+    )
     byhand.fail("test -e /etc/krb5.keytab")
     byhand.succeed("echo by-hand > /etc/krb5.keytab")
     byhand.wait_until_succeeds("systemctl is-active ad-join", timeout=60)

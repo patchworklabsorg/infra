@@ -109,6 +109,9 @@ in
         RemainAfterExit = true;
         Restart = "on-failure";
         RestartSec = "2min";
+        # A DC that accepts the connection and never answers must not stop the
+        # retries. A oneshot has no start timeout of its own.
+        TimeoutStartSec = "5min";
         # sssd skips its start while there is no keytab.
         ExecStartPost = "${config.systemd.package}/bin/systemctl --no-block start sssd.service";
       };
@@ -117,11 +120,13 @@ in
       # --stdin-password keeps the password out of the process table.
       script = ''
         # systemd does not check ConditionPathExists again before a retry. A
-        # keytab here is from a join by hand: keep it, and start sssd.
+        # keytab here is from a join by hand: keep it, and start sssd. Stop
+        # ad-join before a join by hand, and start it after, so that a retry
+        # that runs at the same time cannot remove the new keytab.
         if [ -e /etc/krb5.keytab ]; then
           exit 0
         fi
-        # A keytab from a join that failed or stopped halfway would end the
+        # A keytab from a join that failed or timed out would end the
         # retries. Remove it, so the next retry joins again.
         trap 'rm -f /etc/krb5.keytab' EXIT
         # Join and test against the same DC (the PDC emulator). A test

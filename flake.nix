@@ -199,6 +199,7 @@
               }
               // nixpkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
                 central-db = import ./tests/central-db.nix { inherit pkgs; };
+                emojibot = import ./tests/emojibot.nix { inherit pkgs; };
                 partner-busy = import ./tests/partner-busy.nix { inherit pkgs; };
                 ad-join = import ./tests/ad-join.nix {
                   inherit pkgs;

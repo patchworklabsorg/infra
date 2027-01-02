@@ -12,6 +12,7 @@
   imports = [
     ../proxmox-vm.nix
     ../../modules/common
+    ./emojibot.nix
     ./redirects-nginx.nix
     ./partner-busy.nix
   ];

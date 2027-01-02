@@ -384,6 +384,15 @@ in
     twill
   ];
 
+  # Emojibot (emojibot.patchworklabs.org on warp) runtime env. Must contain:
+  #   SLACK_SIGNING_SECRET=...  SLACK_BOT_TOKEN=xoxb-...  (the Emojibot Slack app)
+  #   SLACK_BOT_USER_TOKEN=xoxc-...  SLACK_COOKIE="d=xoxd-..."
+  #     (a browser session of the service account: a plain member, not an admin)
+  "emojibot-env.age".publicKeys = [
+    jsp
+    warp
+  ];
+
   # Quilt's role password in patchwork_central_restricted on hem:5433 (the
   # restricted staging cluster). Password only. hem decrypts it into the
   # restricted-staging container (hosts/hem/configuration.nix). batting does

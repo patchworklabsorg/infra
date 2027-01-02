@@ -420,7 +420,8 @@ let
   # Shared mailboxes and lists in Exchange, from $SharedMailboxes and $Lists.
   # These are not in AD, so Build sees no conflict. Each entry must be one line:
   #   @{ Name = 'conduct'; ...; Aliases = @('coc', 'other'); ... }
-  # Any other form of an entry fails here, so it cannot pass without a check.
+  # An entry in the tables in another form fails here. An entry that code adds
+  # outside the two tables is not read, so keep every address in them.
   exchangeScript = builtins.readFile ../exchange/setup-shared-addresses.ps1;
   exchangeFail =
     what: throw "exchange/setup-shared-addresses.ps1: tests/ad-org.nix cannot read ${what}";

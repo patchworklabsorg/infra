@@ -171,6 +171,12 @@ in
 
     services.qemuGuest.enable = true;
 
+    # The default is 10% of the disk, up to 4 GB. `systemctl status` and
+    # journalctl read the journal, and a big one loads a slow disk so much that
+    # sssd cannot start in time (patchworklabsorg/infra#169). Only weft and its
+    # chatty apps came near this limit.
+    services.journald.extraConfig = lib.mkDefault "SystemMaxUse=1G";
+
     services.tailscale = {
       enable = true;
       # MagicDNS would take /etc/resolv.conf, and the tailnet has no global

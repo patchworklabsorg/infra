@@ -101,6 +101,10 @@ in
   # one. With a shorter timeout every lookup fails while one DC is hung
   # (measured on 2026-12-24, patchworklabsorg/infra#141).
   networking.resolvconf.extraOptions = lib.mkForce [ ];
+
+  # Krater writes 150 to 300 MB a day, so this keeps a week or more. The limit
+  # in modules/common keeps only a few days.
+  services.journald.extraConfig = "SystemMaxUse=2G";
   patchwork.lanAddress = "10.90.3.61";
   patchwork.banner.role = "krater host";
 

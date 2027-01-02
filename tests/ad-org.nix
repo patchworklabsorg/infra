@@ -417,6 +417,36 @@ let
           )
         )
       );
+  # Shared mailboxes and lists in Exchange, from $SharedMailboxes and $Lists.
+  # These are not in AD, so Build sees no conflict. Each entry is one line that
+  # starts with `@{ Name = '...'`, with an optional `Aliases = @('...', '...')`.
+  quoted = s: map builtins.head (builtins.filter builtins.isList (builtins.split "'([^']*)'" s));
+  exchangeScript = builtins.readFile ../exchange/setup-shared-addresses.ps1;
+  exchangeEntries = builtins.filter (l: builtins.match "[[:space:]]*@[{].*" l != null) (
+    lib.splitString "\n" exchangeScript
+  );
+  exchangeLocalsOf =
+    l:
+    let
+      name = builtins.match "[[:space:]]*@[{] Name = '([^']+)';.*" l;
+      aliases = builtins.match ".*; Aliases = @[(]([^)]*)[)].*" l;
+    in
+    # An entry in another form must fail here, not pass without a check.
+    if name == null || (aliases == null && lib.hasInfix "Aliases" l) then
+      throw "exchange/setup-shared-addresses.ps1: tests/ad-org.nix cannot read this entry: ${l}"
+    else
+      name ++ lib.optionals (aliases != null) (quoted (builtins.head aliases));
+  exchangeEmails =
+    let
+      locals = lib.concatMap exchangeLocalsOf exchangeEntries;
+    in
+    # Proof that the two tables were found: one mailbox, one of its aliases, one list.
+    assert lib.assertMsg (lib.all (n: lib.elem n locals) [
+      "conduct"
+      "coc"
+      "board"
+    ]) "exchange/setup-shared-addresses.ps1: tests/ad-org.nix did not find the shared addresses";
+    map (n: "${n}@${org.upnSuffix}") locals;
   otherDomainLocals = map (e: builtins.head (lib.splitString "@" e)) (
     builtins.filter (e: !lib.hasSuffix "@${org.upnSuffix}" e) workspaceEmails
   );
@@ -442,6 +472,9 @@ let
     )
     ++ map (a: "${a} (a UPN or an alias) is a Workspace group address") (
       builtins.filter (a: lib.elem a (lower workspaceEmails)) (lib.unique addresses)
+    )
+    ++ map (a: "${a} (a UPN, an alias or a mail) is a shared address in Exchange") (
+      builtins.filter (a: lib.elem a (lower exchangeEmails)) (lib.unique addresses)
     )
     ++ lib.concatMap (
       g:

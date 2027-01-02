@@ -68,6 +68,10 @@ let
 
   container = c: {
     autoStart = true;
+    # A deploy that changes both containers restarts both at once. The start
+    # waits for central-db-setup, and with the default of 1 minute systemd
+    # stopped it and tried again (patchworklabsorg/infra#175).
+    timeoutStartSec = "5min";
     # Host network: the container's Postgres listens on the host's interfaces.
     privateNetwork = false;
     bindMounts.${passwordRoot} = {

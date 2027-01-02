@@ -65,7 +65,7 @@ in
 
     admins = lib.mkOption {
       type = lib.types.nonEmptyListOf lib.types.str;
-      description = "Slack user IDs that may use the buttons and shortcuts on the messages of others. Slack workspace admins always can.";
+      description = "Slack user IDs that may use the buttons and shortcuts on the messages of others, and the only ones that may delete an emoji. Slack workspace admins always can.";
     };
 
     environmentFile = lib.mkOption {

@@ -1,6 +1,6 @@
 # modules/emojibot in a VM, with a stand-in for slack.com: the bot runs under
 # the unit's sandbox, nginx passes only /slack, a request needs a signature,
-# the session cookie goes to no host but Slack's, and only admins can delete.
+# an image is read from Slack with the bot token, and only admins can delete.
 #   nix build .#checks.x86_64-linux.emojibot
 { pkgs }:
 let
@@ -104,7 +104,7 @@ pkgs.testers.runNixOSTest {
     services.nginx = {
       enable = true;
       commonHttpConfig = ''
-        log_format fake '$host $uri "$http_cookie" $request_body';
+        log_format fake '$host $uri "$http_cookie" "$http_authorization" $request_body';
       '';
       virtualHosts."slack.com" = {
         serverAliases = [
@@ -146,11 +146,12 @@ pkgs.testers.runNixOSTest {
         assert code == "404", f"{path}: {code}"
     machine.succeed("curl -sf http://127.0.0.1:3011/health | grep healthy")
 
-    # A file on another host gets no request. One in Slack gets the cookie.
+    # A file on another host gets no request. One in Slack gets the
+    # bot token, not the cookie.
     machine.succeed("post ${message "evil" "https://evil.example/a.png"}")
     machine.wait_until_succeeds("journalctl -u emojibot | grep 'not stored in Slack'")
     machine.succeed("post ${message "good" "https://files.slack.com/a.png"}")
-    machine.wait_until_succeeds("grep -F 'files.slack.com /a.png \"d=xoxd-test\"' /var/log/nginx/fake.log")
+    machine.wait_until_succeeds("grep -F 'files.slack.com /a.png \"-\" \"Bearer xoxb-test\"' /var/log/nginx/fake.log")
     machine.fail("grep ^evil.example /var/log/nginx/fake.log")
 
     # The author of a message gets a refusal. An admin gets the delete dialog.

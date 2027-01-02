@@ -50,7 +50,7 @@ The lab hosts below are NixOS VMs on pve01, VLAN 90 (`patchwork.internal`). alas
 
 | Host | VMID | Address | Memory | Runs |
 |---|---|---|---|---|
-| `warp` | 356 | 10.90.3.56 | 2 GB | Misc: redirects, Emojibot and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. Writes partner compute's busy times for weft (`10.90.3.56:8090`, weft only), because Krater's admins must not have that login. |
+| `warp` | 356 | 10.90.3.56 | 2 GB | Misc: redirects and other shared things, and Emojibot, which has Selvage's Slack session. No Docker. nginx on `tailscale0:80` for alastor. Writes partner compute's busy times for weft (`10.90.3.56:8090`, weft only), because Krater's admins must not have that login. |
 | `skein` | 355 | 10.90.3.55 | 4 GB | `patchwork_central`, prod. Tailnet only. |
 | `seam` | 357 | 10.90.3.57 | 2 GB | `patchwork_central_restricted`, prod. Tailnet only. |
 | `hem` | 358 | 10.90.3.58 | 2 GB | Both staging clusters: central on 5432, restricted on 5433. Quilt staging uses the restricted one. Selvage staging uses both. |
@@ -478,8 +478,8 @@ Slack has no API to add an emoji outside Enterprise, and in our workspace only a
 
 To set it up, in this order:
 
-1. Get a Slack app. Make a new one from the manifest in the [Emojibot README](https://github.com/taciturnaxolotl/emojibot/blob/69645d618653985f55f3d4eb8936cc70325c78c4/README.md#slack-app-manifest). We use the app `A079D6XTZS7`. Its icon is `modules/emojibot/slack-app-icon.svg`.
-2. Write the secret: `cd secrets && agenix -e emojibot-env.age`. The keys are in `secrets/secrets.nix`. `SLACK_BOT_USER_TOKEN` is `SLACK_BROWSER_TOKEN` of `selvage-env.age`. `SLACK_COOKIE` is `d=` and then `SLACK_BROWSER_COOKIE`. To make a new session, sign in to Slack in a private browser window, add an emoji on the "Customize" page, and copy `token` and the `d` cookie from the `emoji.add` request. Close the window, but do not sign out: that ends the session.
+1. Get a Slack app. Make a new one from the manifest in the [Emojibot README](https://github.com/taciturnaxolotl/emojibot/blob/69645d618653985f55f3d4eb8936cc70325c78c4/README.md#slack-app-manifest). We use the app `A079D6XTZS7`. Its collaborators can read its signing secret, and with that secret a person can make the bot delete an emoji: when one leaves, remove them and regenerate the secret. Its icon is `modules/emojibot/slack-app-icon.svg`.
+2. Write the secret: `cd secrets && agenix -e emojibot-env.age`. The keys are in `secrets/secrets.nix`. `SLACK_BOT_USER_TOKEN` is `SLACK_BROWSER_TOKEN` of `selvage-env.age`. `SLACK_COOKIE` is `d=` and then `SLACK_BROWSER_COOKIE`. To make a new session, sign in to Slack in a private browser window as the account that Selvage uses, add an emoji on the "Customize" page, and copy `token` and the `d` cookie from the `emoji.add` request. Close the window, but do not sign out: that ends the session.
 3. Commit the `.age` file and merge it. warp starts the bot.
 4. In `jaspermayone/infra`, run `nix flake update patchwork-infra` and deploy alastor, for the route.
 5. Merge a proxied A record for `emojibot` to alastor in `patchworklabsorg/dns`.

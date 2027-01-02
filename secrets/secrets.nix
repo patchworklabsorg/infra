@@ -187,19 +187,20 @@ in
   ];
 
   # When production's partner machines aren't free: the private script that
-  # writes it, its config and its login, and the Slack webhook for its alert
-  # (../hosts/weft/partner-busy.nix).
+  # writes it, its config and its login, on warp only, because Krater's admins
+  # have root on weft (../hosts/warp/partner-busy.nix). The Slack webhook for its
+  # alert is on weft (../hosts/weft/partner-busy.nix).
   "krater-partner-busy-script.age".publicKeys = [
     jsp
-    weft
+    warp
   ];
   "krater-partner-busy-config.age".publicKeys = [
     jsp
-    weft
+    warp
   ];
   "krater-partner-busy-login.age".publicKeys = [
     jsp
-    weft
+    warp
   ];
   "krater-partner-busy-alert.age".publicKeys = [
     jsp

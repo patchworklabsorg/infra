@@ -13,6 +13,7 @@
     ../proxmox-vm.nix
     ../../modules/common
     ./redirects-nginx.nix
+    ./partner-busy.nix
   ];
 
   networking.hostName = "warp";

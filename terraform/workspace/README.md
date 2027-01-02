@@ -12,13 +12,18 @@ Terraform root for the Patchwork Labs Google Workspace. The primary domain is `p
 
 | Item | Owner | Why |
 |---|---|---|
-| User accounts and their attributes (OU placement, title, department) | Weave | Weave is the source of truth for people. It creates the users. |
+| `patchworklabs.org` people: accounts, title, department, manager | Microsoft Entra provisioning | They come from `ad/org.json` through AD and Entra. See `ad/README.md`. |
+| OU placement | Google Admin console, by hand | Entra puts each new user in `/Staff`. Move a board member to `/Board-Only`. |
+| `hackboston.dev` and `hackathon.help` people | Google Admin console, by hand | They sign in directly to Google. They are not in Entra. |
+| SSO profile "Microsoft" and its assignments | Google Admin console, by hand | It applies to `/Staff` and `/Board-Only`. |
 | Domains and domain verification | GAM, by hand | The `domains` and `verify` phases of `workspace/patchwork-workspace-setup.sh` need DNS records. |
-| Group memberships | Weave | Weave owns users and memberships. |
+| Group memberships | Google Admin console, by hand | Group provisioning is off in Entra. |
 
 ## Memberships
 
-Weave owns users and group memberships. This root manages the groups only. It has no membership resources and no membership variables. It does not add or remove members.
+This root manages the groups only. It has no membership resources and no membership variables. It does not add or remove members. No other system does it either: change the members by hand, and keep them equal to `roleGroups` in `ad/org.json`.
+
+Mail to a `patchworklabs.org` address goes to Microsoft 365, so mail to `board@` from outside goes to the Exchange list with the same name (`exchange/`). The Google group with that address gives access, for example in Google Cloud IAM. The two have separate members.
 
 ## Authentication
 
@@ -65,4 +70,4 @@ Terraform sets OU descriptions and group descriptions on the first apply. Each g
 - Group addresses in this root must stay equal to the addresses in `gcp-org`. Change both in one pull request.
 - `tier0-admins` and the `lnx-*` host groups are AD only. They have no Workspace group.
 - The Workspace OUs match the `Users/...` OUs of `ad/org.json`, without the `Users/` prefix. `Purgatory` in Workspace is `Disabled` in AD.
-- The division and department names (Programs, Project Ganymede, Governance, Operations) in `ad/org.json` are user attributes. Weave sets them.
+- The division and department names (Programs, Project Ganymede, Governance, Operations) in `ad/org.json` are user attributes in AD. Entra writes the title and the department to Google, but not the division.

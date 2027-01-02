@@ -3,7 +3,8 @@
 #
 # Adds and verifies the secondary domains, which stay manual. OUs, groups,
 # group settings and role memberships are in terraform/workspace. User
-# accounts and attributes belong to Weave.
+# accounts and attributes come from Microsoft Entra provisioning. See
+# ad/README.md.
 #
 # Usage:
 #   ./patchwork-workspace-setup.sh domains     add secondary domains, print verification records

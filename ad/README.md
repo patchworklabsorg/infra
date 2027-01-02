@@ -19,7 +19,7 @@ The `patchwork.internal` directory, built around the Patchwork business units. T
 - **Tier 0.** `adm_mayonej` (in `Admin-Accounts`) is the only person with Domain Admins, through `tier0-admins`. Daily accounts get no admin rights. `svc-ansible` stays in Domain Admins, because Ansible manages the DCs.
 - **Break-glass.** The built-in `Administrator` (RID 500) is disabled, because `builtinAdministrator.enabled` is `false`. The script finds it by SID, so a rename does not hide it. It disables the account only while an admin account in `org.json` is enabled and is in Domain Admins (direct or nested). Otherwise it reports this and keeps the account enabled. It removes the account from the groups in `builtinAdministrator.removeFrom` (Enterprise Admins, Schema Admins). Nobody knows its password: `ansible-playbook ad.yml -t administrator-random` sets a discarded random one. Any Domain Admin path can reset it and enable the account. DSRM on each DC (LAPS-DSRM) is the last resort. `ansible-playbook ad.yml -t breakglass-alert` writes an event (source `Patchwork-Alert`) to the Application log of each DC when the account is used. Mail is off by default. To read the events, see "Alerts" in [`../ansible/README.md`](../ansible/README.md). See [`TIERING.md`](TIERING.md) section 4.
 - **Login names.** `sam` is the sAMAccountName, the internal username. It does not change. People log in with their UPN, `<upn>@patchworklabs.org`. `upn` is the part before the @. If you leave it out, it is the same as `sam`. The rule for a person is the last name and the first initial (`mayonej`), the same in AD and in Microsoft 365.
-- **Email addresses.** The UPN is also the primary email address. `aliases` lists the other addresses of a person. The script writes them to `mail` and `proxyAddresses`, and Microsoft Entra Connect syncs them to Microsoft 365. See "Email addresses" below. The script adds the UPN suffix to the forest. Admin accounts keep `<sam>@patchwork.internal`.
+- **Email addresses.** The UPN is also the primary email address. `aliases` lists the other addresses of a person. The script writes them to `mail` and `proxyAddresses`, and Microsoft Entra Cloud Sync sends them to Microsoft 365. See "Email addresses" below. The script adds the UPN suffix to the forest. Admin accounts keep `<sam>@patchwork.internal`.
 - **Match on both.** The script finds each user by `sam` first, then by UPN. If the two find different accounts, it reports this and changes nothing for that user. It never makes a second account for a person who already has one.
 - **Community members belong to Weave.** Weave creates them in `Users/Members` with `svc-weave-ldap`. `converge.ps1` never changes anything in that OU, or the members of `ganymede-users`.
 - **AD holds the only password.** Weave checks a password with an LDAPS bind as the person, and writes a new password to AD with `svc-weave-ldap`. See "Weave" below.
@@ -78,6 +78,19 @@ Logs go to `C:\ProgramData\Patchwork\ad-converge\`. Each run ends with a count o
 
 New accounts are disabled and must change the password at the next logon. The script never sets, reads or logs a password. To start an account, set a first password (or let Weave set it), then enable the account.
 
+## Where the accounts go
+
+```mermaid
+flowchart LR
+  org["ad/org.json"] -- "converge.ps1" --> ad["AD (patchwork.internal)"]
+  ad -- "Entra Cloud Sync, with password hashes" --> entra["Microsoft Entra"]
+  entra --> m365["Microsoft 365 mail"]
+  entra -- "provisioning and SAML sign-in" --> google["Google Workspace: Docs and Drive"]
+  ad -- "LDAPS" --> weave["Weave (production)"]
+```
+
+The Cloud Sync agent runs on loom. Its scope is `Users/Staff` and `Users/Board-Only` only. Attributes sync about every 20 minutes, and passwords in 2 to 5 minutes. A password with "must change at next logon" does not sync. HackBoston, hackathon.help, admin accounts, service accounts and members do not sync to Entra. Do not add `adm_mayonej` to the scope.
+
 ## Move from the old tree
 
 The old tree is `OU=Patchwork-Objects`. Do these steps in order, with `-WhatIf` first each time.
@@ -125,11 +138,41 @@ For the Patchwork email signature, add a person with a mailbox to the group that
 
 Ask a new staff or board person to add an authenticator app in Weave (`/profile/two_factor`). It is not required for the staff role. Without it, anybody who can open their mailbox can reset the AD password in Weave, and with it the Microsoft 365 password.
 
-Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group. Build does not manage `aliases` for a disabled account: the addresses stay in AD until a person removes them.
+Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group. Build disables the account, but does not move it to `Disabled`: it only reports the place. Move it by hand. For a person in `Users/Staff` or `Users/Board-Only`, the move deletes the mailbox, so do the steps in "Remove a person". Build does not manage `aliases` for a disabled account: the addresses stay in AD until a person removes them.
+
+For a person in `Users/Staff` or `Users/Board-Only`, continue with these steps:
+
+1. Make sure that the entry has `givenName` and `surname`. Google refuses a user without a first and a last name, and Build does not check this.
+2. Merge the change, then run Build (see "Run it").
+3. Set a first password and enable the account. "Must change at next logon" stops the password sync, so clear it, or have the person change the password first.
+4. Wait for Cloud Sync, or use "Provision on demand" in the Entra admin center with the DN of the person. Check the UPN and the addresses in Entra.
+5. Give the person a Microsoft 365 license. This makes the mailbox.
+6. Assign the person to the Google app in Entra (Enterprise applications, "Google Cloud / G Suite Connector by Microsoft"). Entra then creates the Google user in `/Staff`. Move a board member to `/Board-Only` by hand.
+7. Add the person to their Google groups by hand. Group provisioning is off.
+8. Add the person to `$SharedMailboxes` and `$Lists` in `../exchange/setup-shared-addresses.ps1`, if they need a shared address. Then run the script again with `-CatchAll -Apply`. Without this, the catch-all rule takes the mail for the new address. See [`../exchange/README.md`](../exchange/README.md).
+
+A person of a sponsored project gets a Google account by hand, and signs in directly to Google. Do not do steps 4 to 8 for them.
+
+## Remove a person
+
+These steps are for a person in `Users/Staff` or `Users/Board-Only`. Do them in order.
+
+1. On loom, run `Disable-ADAccount <sam>`. In the Entra admin center, block the sign-in of the person and revoke their sessions. The mailbox stays. If the person has an admin account (`adm_<sam>`), disable it too. Remove their staff role in Weave: a passkey or an email link signs in to Weave without the AD password.
+2. Remove the assignment of the person to the Google app in Entra. Entra then suspends the Google user, and does not delete the user or the Drive files. Check in the Google Admin console that the user is suspended. Do this before step 6: if the person is still assigned when Entra deletes the account for good, Entra can also delete the Google user and the Drive files.
+3. Save the mail that Patchwork must keep.
+4. In `../exchange/setup-shared-addresses.ps1`, remove the person from `$SharedMailboxes` and `$Lists`: `Members`, `Posters` and `InboxCopy`. Give a list that is then empty a new member. Run the script with `-Apply`. It never removes access: it names what is left in its `REPORT` lines. Remove that access in Exchange, and run the script again until no line names the person. Do this before step 6, while Exchange still shows the person by address.
+5. In `org.json`, set `"kind": "disabled"` and `"ou": "Disabled"`, and remove the person from every group. Merge the change, then run Build.
+6. Build does not move the account. On loom, run `Get-ADUser <sam> | Move-ADObject -TargetPath 'OU=Disabled,OU=Patchwork,DC=patchwork,DC=internal'`. `Disabled` is not in the scope of Cloud Sync, so the next sync deletes the Entra user and the mailbox (soft delete, 30 days).
+7. After the sync, run the Exchange script with `-CatchAll -Apply`.
+8. Remove the person from the Google groups by hand.
 
 ## Email addresses
 
-Patchwork moves its `patchworklabs.org` mail from Google Workspace to Microsoft 365. Microsoft Entra Connect syncs the accounts from AD. It reads the login from `userPrincipalName`, and the addresses from `mail` and `proxyAddresses`. So AD must hold the final values before the first sync.
+Patchwork moved its `patchworklabs.org` mail from Google Workspace to Microsoft 365 on 2026-12-23. Microsoft Entra Cloud Sync reads the login from `userPrincipalName`, and the addresses from `mail` and `proxyAddresses`. So AD must hold the final values before a person syncs for the first time.
+
+The MX record points to Microsoft 365. In Exchange, `patchworklabs.org` is an "Internal relay" domain. Keep it that way while the catch-all rule is in use: an authoritative domain refuses mail to an unknown address before the rule sees it. The shared addresses (`receipts@`, `security@` and others) are in Exchange. See [`../exchange/README.md`](../exchange/README.md).
+
+The primary address of a person in Google is the same as the UPN. Entra matches a Google user on it, so do not rename one of them alone.
 
 | `sam` | UPN, login and primary address | Aliases |
 |---|---|---|
@@ -158,7 +201,7 @@ Rules:
 - Build removes an SMTP address that is not in `org.json`. The change line shows it: `Set ... (proxyAddresses loses smtp:old@patchworklabs.org)`. Read these in the `-WhatIf` run. It keeps a value of another type, for example `x500:` or `sip:`.
 - An address must belong to one account. Build reports an address that another user in `org.json` has, or that another object in AD holds (as its UPN, its `mail` or a value of its `proxyAddresses`). It then changes no attribute of that person, and does not create the account: the UPN is the primary address, so it must not move without the other addresses. Group membership still converges.
 - To move an alias from one person to another, run Build two times. The first run takes the alias from the first person and reports the second person. The second run gives it to the second person. To swap aliases between two people, remove both aliases in the first run and add them in the second.
-- `aliases` is only for a person with a `patchworklabs.org` UPN. HackBoston and hackathon.help keep their mail on Google and must not sync to Microsoft 365. Service accounts and admin accounts get no address. `aliases` on a disabled account has no effect.
+- `aliases` is only for a person with a `patchworklabs.org` UPN. HackBoston and hackathon.help keep their mail and their sign-in on Google, and must not sync to Entra. Service accounts and admin accounts get no address. `aliases` on a disabled account has no effect.
 - `nix flake check` refuses an alias that is not a lower case local part, `aliases` together with `mail`, `aliases` on an account of another domain, an address on two users, and an address that is also a Workspace group address in `terraform/workspace/main.tf`.
 
 The old login of a person stays as an alias, so mail to it arrives. It is not a login after the change. The sAMAccountName of `mayonej`, `klukask` and `petrarcad` does not change: SSH to a lab host (`ssh mayonej@weft`), `sudo` and `PATCHWORK\mayonej` work as before. The VPN and each other login that uses the UPN need the new UPN.
@@ -380,23 +423,39 @@ Move its name from `linuxHosts` to `retiredHosts`, and remove it from `flake.nix
 
 ## Weave
 
-Google Workspace uses Weave (`weave.patchworklabs.org`) as its OIDC sign-in. AD (`patchwork.internal`) holds the only copy of the password of each person who has an AD account. A person without an AD account keeps a Weave password.
+AD (`patchwork.internal`) is the password store for Weave (`weave.patchworklabs.org`). This is on in production (`AD_ENABLED` in `hosts/alastor/weave.nix`). Staging Weave has no AD. AD holds the only copy of the password of each person who is linked to an AD account. A person without an AD account keeps a Weave password.
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant W as Weave (alastor)
+  participant D as loom / spindle (LDAPS 636)
+  P->>W: sign in with a password
+  W->>D: search employeeID = PWL... (svc-weave-ldap)
+  W->>D: bind as the person, with the password
+  D-->>W: success or failure
+  P->>W: change password
+  W->>D: write unicodePwd (svc-weave-ldap)
+```
+
+Weave is not the sign-in for Google Workspace, and it does not write Google users or groups. A person in `Users/Staff` or `Users/Board-Only` signs in to Google through Microsoft Entra:
 
 ```mermaid
 sequenceDiagram
   participant P as Person
   participant G as Google Workspace
-  participant W as Weave (alastor)
-  participant D as loom / spindle (LDAPS 636)
-  P->>G: sign in
-  G->>W: OIDC
-  W->>D: search employeeID = PWL... (svc-weave-ldap)
-  W->>D: bind as the person, with the password
-  D-->>W: success or failure
-  W-->>G: id token, sub = PWL...
-  P->>W: change password
-  W->>D: write unicodePwd (svc-weave-ldap)
+  participant E as Microsoft Entra
+  P->>G: sign in with the UPN
+  G->>E: SAML (SSO profile "Microsoft")
+  P->>E: passkey or password
+  E-->>G: SAML response, primary email = UPN
+  G-->>P: signed in
 ```
+
+- The SSO profile applies to the Workspace OUs `/Staff` and `/Board-Only`. The `/Sponsored-Projects` OUs sign in directly to Google. Do not change that.
+- A Google super admin skips SSO and signs in directly to Google with 2-Step Verification. Use a separate admin account in the root OU for this, and keep it out of Entra provisioning. It is a Google account only, with its own password. Its address is not in this file, because this repo is public.
+- Entra provisioning uses the Google authorization of one super admin. Before you remove the super admin role from that account, authorize the Google app in Entra again with another super admin. If you do not, provisioning stops.
+- Entra checks a password against the hash that Cloud Sync sent. So Google and Microsoft 365 sign-in work when loom, spindle or Weave is down.
 
 ### svc-weave-ldap
 
@@ -557,7 +616,3 @@ The link replaced the local Weave password of each linked person with a random v
 | Not linked | No change. |
 
 The AD password stays as the person set it. VPN, SSH and Entra keep using it. The link (`directory_linked_at`, `directory_object_guid`) stays in the database. When AD is on again, the AD password works again. To remove the link of one person, set both columns to `NULL` in the audited Weave console.
-
-## Later
-
-- Directory sync to Google (GCDS) is possible, because the names match. It is not set up. Weave is the planned source for Workspace.

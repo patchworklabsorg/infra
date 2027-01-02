@@ -161,7 +161,7 @@ A Proxmox administrator can read the disk of a DC VM and take `ntds.dit`. The Pr
 - alastor, the host that runs Weave today. Root on alastor can read `weave-ldap.age` after agenix decrypts it. alastor also terminates public traffic for many other services. A break-in through any of them is a break-in into Weave.
 - The Weave code and its deploy path: write access to `patchworklabsorg/weave`, its CI, and the `weave-deploy` SSH key.
 - The admins of Weave, and the recipients of `weave-ldap.age` (`jsp`, `alastor`).
-- Weave is also the sign-in for Google Workspace, so Weave already controls the Google identity of each person.
+- Weave is not the sign-in for Google Workspace. Microsoft Entra is. But Cloud Sync sends the AD password to Entra, so a password that Weave resets is also the Microsoft 365 and Google password of that person.
 
 Weave can reach Tier 1 through one path: a reset of `mayonej`, whose `infra` membership gives sudo on the NixOS hosts. The same path exists for helpdesk (see "Tier 1 and Tier 2 today"). Today `mayonej` has `adminCount=1`, so no inherited right reaches it, Weave included. After a Domain Admin clears `adminCount`, Weave can reset it.
 

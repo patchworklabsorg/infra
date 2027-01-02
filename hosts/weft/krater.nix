@@ -29,6 +29,17 @@
 # rents on Lambda with secrets/krater-staging-lambda-key.age (Krater's
 # docs/compute/lambda.md); compute.lambda.enable = false turns only that off.
 #
+# Azure: staging rents CPU machines and builds definition files there, in the
+# resource group rg-ganymede-sandbox, once secrets/krater-staging-azure.age
+# exists (Krater's docs/compute/azure.md). The secret is the service
+# principal's JSON login; its role is on that group alone. Production's login
+# is secrets/krater-azure.age (rg-ganymede-prod); it is declared, but
+# production's compute.azure stays off until staging's test passes and
+# Krater's `production` branch has patchworklabsorg/krater#359. Set Azure's
+# transfer price cap on each Krater's /admin/compute first. To turn it off,
+# set compute.azure.enable = false once nothing of Krater's is left in the
+# group: only the worker's listings delete what a destroyed machine leaves.
+#
 # Partner compute, and jobs from a team's definition file, turn on in staging
 # once secrets/krater-staging-partner-sites.age exists (Krater's
 # docs/compute/partner.md and definition-files.md). The secret is the sites
@@ -94,6 +105,9 @@ let
   # Partner compute's sites file (see the comment at the top).
   partnerSitesFile = ../../secrets/krater-staging-partner-sites.age;
   hasPartnerSites = builtins.pathExists partnerSitesFile;
+  # Azure's logins (see the comment at the top).
+  azureFile = ../../secrets/krater-staging-azure.age;
+  hasAzure = builtins.pathExists azureFile;
 
   production = import ./krater-production.nix;
   prodEnvFile = ../../secrets/krater-env.age;
@@ -101,6 +115,8 @@ let
   # Production's partner sites file (see the comment at the top).
   prodPartnerSitesFile = ../../secrets/krater-partner-sites.age;
   hasProdPartnerSites = prodEnable && builtins.pathExists prodPartnerSitesFile;
+  prodAzureFile = ../../secrets/krater-azure.age;
+  hasProdAzure = prodEnable && builtins.pathExists prodAzureFile;
 
   # The proxies that each append one address to X-Forwarded-For: Cloudflare
   # (the client), Traefik on alastor (Cloudflare's edge) and nginx on weft
@@ -180,6 +196,26 @@ in
         mode = "400";
       };
     })
+    (lib.mkIf hasAzure {
+      # As the partner sites file, below: mounted in the worker, so a real file
+      # that uid 999 owns, in /run/krater.
+      krater-staging-azure = {
+        file = azureFile;
+        path = "/run/krater/azure-credentials.json";
+        symlink = false;
+        owner = "999";
+        mode = "400";
+      };
+    })
+    (lib.mkIf hasProdAzure {
+      krater-azure = {
+        file = prodAzureFile;
+        path = "/run/krater-prod/azure-credentials.json";
+        symlink = false;
+        owner = "999";
+        mode = "400";
+      };
+    })
     (lib.mkIf hasPartnerSites {
       # Mounted in Krater's containers, so it belongs to the image's user (uid
       # 999), and is a real file at a fixed path, not the usual /run/agenix
@@ -199,14 +235,14 @@ in
   # Krater unit starts. Make it root's own before agenix writes the sites file.
   # The same for production's.
   system.activationScripts = lib.mkMerge [
-    (lib.mkIf hasPartnerSites {
+    (lib.mkIf (hasPartnerSites || hasAzure) {
       krater-run-dir = {
         text = "install -d -m 0700 -o root -g root /run/krater";
         deps = [ "specialfs" ];
       };
       agenixInstall.deps = [ "krater-run-dir" ];
     })
-    (lib.mkIf hasProdPartnerSites {
+    (lib.mkIf (hasProdPartnerSites || hasProdAzure) {
       krater-prod-run-dir = {
         text = "install -d -m 0700 -o root -g root /run/krater-prod";
         deps = [ "specialfs" ];
@@ -246,7 +282,11 @@ in
           (builtins.hashFile "sha256" r2EndpointFile)
         ]
         ++ lib.optional hasProdPartnerSites (builtins.hashFile "sha256" prodPartnerSitesFile);
-        krater-prod-worker.restartTriggers = [ hash ];
+        # A running worker keeps the old login file: a new one restarts it.
+        krater-prod-worker.restartTriggers = [
+          hash
+        ]
+        ++ lib.optional hasProdAzure (builtins.hashFile "sha256" prodAzureFile);
       }
     ))
     (lib.mkIf config.patchwork.services.krater.enable (
@@ -276,7 +316,11 @@ in
         # The same for the partner sites file: a running container keeps the
         # old one, and krater-web replaces both the portal and the worker.
         ++ lib.optional hasPartnerSites (builtins.hashFile "sha256" partnerSitesFile);
-        krater-worker.restartTriggers = [ hash ];
+        # A running worker keeps the old login file: a new one restarts it.
+        krater-worker.restartTriggers = [
+          hash
+        ]
+        ++ lib.optional hasAzure (builtins.hashFile "sha256" azureFile);
       }
     ))
   ];
@@ -321,6 +365,15 @@ in
       enable = true;
       keyFile = config.age.secrets.krater-staging-lambda-key.path;
       sshKeyName = "krater-staging";
+    };
+    # Azure too (see the comment at the top): CPU jobs, and the machines that
+    # build teams' definition files, in staging's own resource group. Labels
+    # share the prefix above; builds' start with `build-`.
+    compute.azure = lib.mkIf hasAzure {
+      enable = true;
+      credentialsFile = config.age.secrets.krater-staging-azure.path;
+      resourceGroup = "rg-ganymede-sandbox";
+      builds = hasPartnerSites;
     };
     # Partner compute, once its secret exists. Definition files wait for it
     # too: they need a provider that runs SIF files.
@@ -494,6 +547,14 @@ in
     compute.partnerSitesFile =
       if hasProdPartnerSites then config.age.secrets.krater-partner-sites.path else null;
     compute.definitionFiles = hasProdPartnerSites;
+    # Azure, in production's own resource group, once staging's test passes
+    # (see the comment at the top): set enable = true then.
+    compute.azure = lib.mkIf hasProdAzure {
+      enable = false;
+      credentialsFile = config.age.secrets.krater-azure.path;
+      resourceGroup = "rg-ganymede-prod";
+      builds = false;
+    };
     # Fernet keys for project secrets, one per line, newest first. A backup is
     # in 1Password (Patchwork Labs, "Krater production Fernet key").
     projectSecretsKeyFile = config.age.secrets.krater-project-secrets-key.path;

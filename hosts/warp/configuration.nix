@@ -14,6 +14,7 @@
     ../../modules/common
     ./emojibot.nix
     ./redirects-nginx.nix
+    ./partner-busy.nix
   ];
 
   networking.hostName = "warp";

@@ -40,6 +40,7 @@ Declarative infrastructure for Patchwork Labs: every Patchwork host, the NixOS m
 | `ad/` | The AD structure: `org.json` and `converge.ps1`. See `ad/README.md`. |
 | `terraform/` | Terraform roots for resources that an API manages. See `terraform/README.md`. |
 | `workspace/` | GAM script that sets up Google Workspace. |
+| `exchange/` | Script for the shared `patchworklabs.org` addresses in Microsoft 365. See `exchange/README.md`. |
 | `terraform/github/` | Terraform for the `patchworklabsorg` GitHub org: repos, teams, members, rulesets. See `terraform/github/README.md`. |
 | `terraform/proxmox/` | Terraform root for the Patchwork NixOS VMs on pve01. See `terraform/proxmox/README.md`. |
 
@@ -49,7 +50,7 @@ The lab hosts below are NixOS VMs on pve01, VLAN 90 (`patchwork.internal`). alas
 
 | Host | VMID | Address | Memory | Runs |
 |---|---|---|---|---|
-| `warp` | 356 | 10.90.3.56 | 2 GB | Misc: redirects, Emojibot and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. |
+| `warp` | 356 | 10.90.3.56 | 2 GB | Misc: redirects, Emojibot and other low-risk shared things. No Docker. nginx on `tailscale0:80` for alastor. Writes partner compute's busy times for weft (`10.90.3.56:8090`, weft only), because Krater's admins must not have that login. |
 | `skein` | 355 | 10.90.3.55 | 4 GB | `patchwork_central`, prod. Tailnet only. |
 | `seam` | 357 | 10.90.3.57 | 2 GB | `patchwork_central_restricted`, prod. Tailnet only. |
 | `hem` | 358 | 10.90.3.58 | 2 GB | Both staging clusters: central on 5432, restricted on 5433. Quilt staging uses the restricted one. Selvage staging uses both. |

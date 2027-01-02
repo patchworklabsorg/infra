@@ -67,7 +67,7 @@
     "aliases" on a person is the list of the other email addresses of that
     person, as the part before the @. Build then sets mail to the UPN and
     proxyAddresses to "SMTP:<UPN>" (the primary address) and one
-    "smtp:<alias>@<UPN suffix>" for each alias. Microsoft Entra Connect
+    "smtp:<alias>@<UPN suffix>" for each alias. Microsoft Entra Cloud Sync
     reads these. Build compares proxyAddresses as a set: the order does not
     matter, the case does. It removes an SMTP address that is not in
     org.json and keeps a value of another type (x500, sip). An address that
@@ -283,7 +283,7 @@ function Find-AddressHolder([string]$Address) {
 }
 
 # mail and proxyAddresses for an entry with "aliases", or $null after a
-# report. Entra Connect refuses an address that two objects hold, so one
+# report. Entra refuses an address that two objects hold, so one
 # conflict stops every address of this user. The caller then changes nothing
 # for the user.
 function Get-WantedAddresses($u, [string]$Upn, $Existing) {
@@ -645,7 +645,7 @@ function Sync-User($u) {
         }
     }
 
-    # Email addresses, for Entra Connect. Only an entry with "aliases". The
+    # Email addresses, for Entra Cloud Sync. Only an entry with "aliases". The
     # UPN is the primary address, so a problem with one address stops the
     # whole user: a new UPN with the old mail and no aliases must not sync.
     # A disabled entry is not checked: its addresses are not managed, and

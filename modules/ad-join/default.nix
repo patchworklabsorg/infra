@@ -96,15 +96,39 @@ in
       before = [ "sssd.service" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      unitConfig.ConditionPathExists = "!/etc/krb5.keytab";
+      # A host that boots while loom and spindle are down cannot join. Try
+      # again every 2 minutes until it can, with no start limit.
+      # svc-lnx-join is under PSO-Service, which has no lockout (ad/README.md),
+      # so the retries cannot lock the account.
+      unitConfig = {
+        ConditionPathExists = "!/etc/krb5.keytab";
+        StartLimitIntervalSec = 0;
+      };
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "2min";
+        # A DC that accepts the connection and never answers must not stop the
+        # retries. A oneshot has no start timeout of its own.
+        TimeoutStartSec = "5min";
+        # sssd skips its start while there is no keytab.
+        ExecStartPost = "${config.systemd.package}/bin/systemctl --no-block start sssd.service";
       };
       path = [ pkgs.adcli ];
       # --ldap-passwd: Server 2025 refuses SASL/GSSAPI for a password join.
       # --stdin-password keeps the password out of the process table.
       script = ''
+        # systemd does not check ConditionPathExists again before a retry. A
+        # keytab here is from a join by hand: keep it, and start sssd. Stop
+        # ad-join before a join by hand, and start it after, so that a retry
+        # that runs at the same time cannot remove the new keytab.
+        if [ -e /etc/krb5.keytab ]; then
+          exit 0
+        fi
+        # A keytab from a join that failed or timed out would end the
+        # retries. Remove it, so the next retry joins again.
+        trap 'rm -f /etc/krb5.keytab' EXIT
         # Join and test against the same DC (the PDC emulator). A test
         # against the other DC can run before the new computer account
         # replicates, and then fails with "not found in Kerberos database".
@@ -117,6 +141,7 @@ in
           --ldap-passwd \
           --stdin-password
         adcli testjoin --domain=${domain} --domain-controller=${builtins.head dcs}
+        trap - EXIT
       '';
     };
 
@@ -178,8 +203,15 @@ in
     # it goes in /etc, as services.sssd.sshAuthorizedKeysIntegration does.
     environment.etc."ssh/authorized_keys_command" = {
       mode = "0755";
+      # A local account gets only the keys that NixOS gives it. An AD account
+      # with the same name must not add its keys, because pam_localuser skips
+      # the AD access check for local accounts. tests/local-ad-names.nix stops
+      # such a pair in ad/org.json, but not one made by hand in AD.
       text = ''
         #!/bin/sh
+        if ${pkgs.gawk}/bin/awk -F: -v u="$1" '$1 == u { f = 1 } END { exit !f }' /etc/passwd; then
+          exit 0
+        fi
         ${pkgs.sssd}/bin/sss_ssh_authorizedkeys "$1" | ${pkgs.gnused}/bin/sed -n 's/^SSHKey://p'
       '';
     };
@@ -190,9 +222,24 @@ in
 
     # Without strict access, pam_unix accepts an AD user that sssd's
     # simple_allow_groups refused.
+    #
+    # Strict access also sends local users through pam_sss. When sssd is down
+    # (loom and spindle down), pam_sss returns a system error, and every SSH
+    # login fails: the local admins, root's deploys and the CI deploy keys.
+    # pam_localuser skips the pam_sss line for a user in /etc/passwd. sshd
+    # takes keys only, and a local user gets only the keys that NixOS gives it
+    # (see authorized_keys_command above). The console login
+    # keeps strict access: it takes AD passwords, so an AD account with a
+    # local name must still pass the AD check there.
     security.pam.services.sshd = {
       sssdStrictAccess = true;
       makeHomeDir = true;
+      rules.account.localuser = {
+        # Directly before pam_sss: success=1 skips exactly one line.
+        order = config.security.pam.services.sshd.rules.account.sss.order - 1;
+        control = "[success=1 default=ignore]";
+        modulePath = "${config.security.pam.package}/lib/security/pam_localuser.so";
+      };
     };
     security.pam.services.login.sssdStrictAccess = true;
 

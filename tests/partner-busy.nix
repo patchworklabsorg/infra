@@ -53,7 +53,14 @@ pkgs.testers.runNixOSTest {
         (address "10.90.3.56")
         ../hosts/warp/partner-busy.nix
       ];
-      services.nginx.enable = true;
+      # As in hosts/warp/configuration.nix, for every address of this test.
+      services.nginx = {
+        enable = true;
+        commonHttpConfig = ''
+          set_real_ip_from 0.0.0.0/0;
+          real_ip_header X-Forwarded-For;
+        '';
+      };
       # In place of the private script. It fails without its login or its config.
       environment.etc = {
         "test-secrets/krater-partner-busy-script" = secret ''
@@ -112,6 +119,12 @@ pkgs.testers.runNixOSTest {
         assert weft.succeed(f"stat -c %a {FILE}").strip() == "644"
 
     with subtest("weft keeps its file when warp has a broken one or doesn't answer"):
+        # Another site's broken file doesn't hold up this one.
+        warp.succeed(f"echo '{{' > {DIR}/PTN-0001.json; touch {FILE}")
+        weft.fail(RUN)
+        assert warp.succeed(look) == weft.succeed(look)
+        weft.fail(f"test -e {DIR}/PTN-0001.json")
+        warp.succeed(f"rm {DIR}/PTN-0001.json")
         before = weft.succeed(look)
         warp.succeed(f"echo '{{' > {FILE}")
         weft.fail(RUN)
@@ -130,5 +143,6 @@ pkgs.testers.runNixOSTest {
         # nginx refuses it too, should the firewall be open.
         warp.succeed("iptables -I INPUT -p tcp --dport 8090 -j ACCEPT")
         assert other.succeed(ask) == "403"
+        assert other.succeed(f"{ask} -H 'X-Forwarded-For: 10.90.3.61'") == "403"
   '';
 }

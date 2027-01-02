@@ -94,6 +94,9 @@ in
     locations."/" = {
       root = dir;
       extraConfig = ''
+        # The address that connected: real_ip_header lets a tailnet peer name
+        # another one (./configuration.nix).
+        if ($realip_remote_addr != ${reader}) { return 403; }
         allow ${reader};
         deny all;
         autoindex on;

@@ -92,13 +92,19 @@ in
       fi
       new=$(mktemp -p ${dir} .new-XXXXXX)
       trap 'rm -f "$new"' EXIT
+      failed=0
       for name in $names; do
-        get -R -o "$new" "${source}/$name"
-        jq -e '(.fetched_at | type == "string") and (.until | type == "string") and (.busy | type == "array")' "$new" > /dev/null
-        chmod 0644 "$new"
-        mv "$new" "${dir}/$name"
+        if get -R -o "$new" "${source}/$name" \
+          && jq -e '(.fetched_at | type == "string") and (.until | type == "string") and (.busy | type == "array")' "$new" > /dev/null \
+          && chmod 0644 "$new" \
+          && mv "$new" "${dir}/$name"; then
+          echo "took $name"
+        else
+          echo "did not take $name" >&2
+          failed=1
+        fi
       done
-      echo "took $(wc -w <<< "$names") file(s)"
+      exit "$failed"
     '';
   };
   # After each run on warp, which starts at :00 and :30 and up to 2 minutes later.
@@ -122,8 +128,9 @@ in
     };
     # Once when it starts, once a day while it lasts, and once when it ends.
     # A failed post is tried again on the next run. It looks at every site's
-    # file together: remove the file of a site that ended, and with a second
-    # site, a file that was never written goes unnoticed while the other is good.
+    # file together: remove the file of a site that ended, on warp first and then
+    # here. With a second site, a file that was never written goes unnoticed while
+    # the other is good.
     script = ''
       told="$STATE_DIRECTORY/told"
       say() {

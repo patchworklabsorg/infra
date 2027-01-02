@@ -5,9 +5,9 @@
 #           PAM account check of sshd and log in over SSH. A user that is not
 #           in /etc/passwd, and the console login, still go through pam_sss
 #           and fail.
-#   fresh:  has no keytab. A stub adcli fails the first join, so ad-join
-#           retries. The second join writes the keytab, and sssd-keytab.path
-#           starts sssd.
+#   fresh:  has no keytab. A stub adcli fails the first join and the test of
+#           the second, so ad-join retries twice. The third join is good,
+#           and ad-join starts sssd.
 #
 #   nix build .#checks.<system>.ad-join-outage
 { pkgs }:
@@ -15,8 +15,9 @@ let
   # nixpkgs' test key pair. A key built in the test would need
   # import-from-derivation to reach authorizedKeys at evaluation time.
   keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
+  # Each node takes its own pkgs: on a Mac, the outer one is for the test driver.
   common =
-    { lib, ... }:
+    { lib, pkgs, ... }:
     {
       imports = [
         ../modules/ad-join
@@ -32,7 +33,10 @@ let
         isNormalUser = true;
         openssh.authorizedKeys.keys = [ keys.snakeOilPublicKey ];
       };
-      environment.systemPackages = [ pkgs.pamtester ];
+      environment.systemPackages = [
+        pkgs.pamtester
+        pkgs.python3
+      ];
       # A PAM service with strict access and no pam_localuser line: the
       # stack before this change. It must fail for alice, or the test proves
       # nothing.
@@ -57,7 +61,7 @@ pkgs.testers.runNixOSTest {
     };
 
   nodes.fresh =
-    { lib, ... }:
+    { lib, pkgs, ... }:
     let
       # Join 1 fails with no keytab. Join 2 writes the keytab, and its
       # testjoin fails (a partial join). Join 3 writes the keytab and tests
@@ -98,7 +102,7 @@ pkgs.testers.runNixOSTest {
     # dead sssd, which counts as a system error. Make that socket here.
     joined.succeed(
         "mkdir -p /var/lib/sss/pipes && rm -f /var/lib/sss/pipes/pam"
-        " && ${pkgs.python3}/bin/python3 -c 'import socket;"
+        " && python3 -c 'import socket;"
         " socket.socket(socket.AF_UNIX).bind(\"/var/lib/sss/pipes/pam\")'"
     )
 

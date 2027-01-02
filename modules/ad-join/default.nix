@@ -99,8 +99,7 @@ in
       # A host that boots while loom and spindle are down cannot join. Try
       # again every 2 minutes until it can, with no start limit.
       # svc-lnx-join is under PSO-Service, which has no lockout (ad/README.md),
-      # so the retries cannot lock the account. sssd-keytab.path starts sssd
-      # when the keytab appears.
+      # so the retries cannot lock the account.
       unitConfig = {
         ConditionPathExists = "!/etc/krb5.keytab";
         StartLimitIntervalSec = 0;
@@ -110,6 +109,10 @@ in
         RemainAfterExit = true;
         Restart = "on-failure";
         RestartSec = "2min";
+        # sssd skipped its start while there was no keytab. sssd-keytab.path
+        # is not enough here: it runs once, and a join that failed its test
+        # can use up that run.
+        ExecStartPost = "${config.systemd.package}/bin/systemctl --no-block start sssd.service";
       };
       path = [ pkgs.adcli ];
       # --ldap-passwd: Server 2025 refuses SASL/GSSAPI for a password join.
@@ -190,14 +193,14 @@ in
     };
 
     # sssd skips its start while /etc/krb5.keytab is missing. Start it when
-    # the keytab appears: from a retry of ad-join, a join by hand, or a join
-    # whose testjoin failed after it wrote the keytab.
+    # the keytab appears from a join by hand. After its own join, ad-join
+    # starts sssd itself.
     #
     # The path unit starts a oneshot helper, not sssd itself. A path unit
     # starts its unit again each time that unit stops while the path exists.
     # With sssd as the unit, a switch would start the old sssd again right
     # after its stop, and a manual stop of sssd would not hold. The helper
-    # stays active (RemainAfterExit), so it runs once per boot or per join.
+    # stays active (RemainAfterExit), so it runs once per boot.
     systemd.paths.sssd-keytab = {
       wantedBy = [ "multi-user.target" ];
       pathConfig = {

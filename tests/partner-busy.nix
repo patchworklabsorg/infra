@@ -120,7 +120,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("weft keeps its file when warp has a broken one or doesn't answer"):
         # Another site's broken file doesn't hold up this one.
-        warp.succeed(f"echo '{{' > {DIR}/PTN-0001.json; touch {FILE}")
+        warp.succeed(f"echo '{{' > {DIR}/PTN-0001.json; touch -d '1 hour ago' {FILE}")
         weft.fail(RUN)
         assert warp.succeed(look) == weft.succeed(look)
         weft.fail(f"test -e {DIR}/PTN-0001.json")

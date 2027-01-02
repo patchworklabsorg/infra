@@ -1,0 +1,140 @@
+# NixOS VM test for modules/ad-join while loom and spindle are down. The VMs
+# have no route to a DC, so every AD call fails, as in the 2026-12-07 outage.
+#
+#   joined: has a keytab. sssd fails and retries. Local users still pass the
+#           PAM account check of sshd and log in over SSH. A user that is not
+#           in /etc/passwd, and the console login, still go through pam_sss
+#           and fail.
+#   fresh:  has no keytab. A stub adcli fails the first join, so ad-join
+#           retries. The second join writes the keytab, and sssd-keytab.path
+#           starts sssd.
+#
+#   nix build .#checks.<system>.ad-join-outage
+{ pkgs }:
+let
+  # nixpkgs' test key pair. A key built in the test would need
+  # import-from-derivation to reach authorizedKeys at evaluation time.
+  keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
+  common =
+    { lib, ... }:
+    {
+      imports = [
+        ../modules/ad-join
+      ];
+      # In place of agenix, which has no key here: the path of a file the VM has.
+      options.age.secrets = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; };
+      environment.etc."ad-join-password".text = "not-the-password";
+      services.openssh.enable = true;
+      users.users.alice = {
+        isNormalUser = true;
+        openssh.authorizedKeys.keys = [ keys.snakeOilPublicKey ];
+      };
+      environment.systemPackages = [ pkgs.pamtester ];
+      # A PAM service with strict access and no pam_localuser line: the
+      # stack before this change. It must fail for alice, or the test proves
+      # nothing.
+      security.pam.services.strict-only.sssdStrictAccess = true;
+      # No DNS: the DC names do not resolve, so each AD call fails at once.
+      networking.nameservers = lib.mkForce [ ];
+    };
+in
+pkgs.testers.runNixOSTest {
+  name = "ad-join-outage";
+
+  nodes.joined =
+    { ... }:
+    {
+      imports = [ common ];
+      # A keytab from an earlier join. Its content does not matter: sssd
+      # cannot reach a DC anyway.
+      system.activationScripts.fakeKeytab = ''
+        printf '\x05\x02' > /etc/krb5.keytab
+        chmod 600 /etc/krb5.keytab
+      '';
+    };
+
+  nodes.fresh =
+    { lib, ... }:
+    let
+      # Join 1 fails with no keytab. Join 2 writes the keytab, and its
+      # testjoin fails (a partial join). Join 3 writes the keytab and tests
+      # good. Counts go to /run/adcli-<command>.
+      adcli = pkgs.writeShellScriptBin "adcli" ''
+        n=$(( $(cat /run/adcli-$1 2>/dev/null || echo 0) + 1 ))
+        echo $n > /run/adcli-$1
+        case "$1:$n" in
+          join:1) exit 1 ;;
+          join:*) printf '\x05\x02' > /etc/krb5.keytab ;;
+          testjoin:1) exit 1 ;;
+        esac
+        exit 0
+      '';
+    in
+    {
+      imports = [ common ];
+      systemd.services.ad-join = {
+        # Before the real adcli. mkForce would also drop coreutils.
+        path = lib.mkBefore [ adcli ];
+        serviceConfig.RestartSec = lib.mkForce "5s";
+      };
+    };
+
+  testScript = ''
+    start_all()
+
+    # joined: sssd fails and systemd keeps restarting it.
+    joined.wait_for_unit("multi-user.target")
+    joined.wait_until_succeeds(
+        "test $(systemctl show sssd -p NRestarts --value) -ge 1", timeout=180
+    )
+    joined.fail("systemctl is-active sssd")
+    # The retry loop does not hold up boot.
+    joined.succeed("systemctl is-active systemd-user-sessions")
+
+    # On weft, pam_sss got "Connection refused" from a stale socket of the
+    # dead sssd, which counts as a system error. Make that socket here.
+    joined.succeed(
+        "mkdir -p /var/lib/sss/pipes && rm -f /var/lib/sss/pipes/pam"
+        " && ${pkgs.python3}/bin/python3 -c 'import socket;"
+        " socket.socket(socket.AF_UNIX).bind(\"/var/lib/sss/pipes/pam\")'"
+    )
+
+    # Local users pass the account check of sshd and login with sssd down.
+    joined.succeed("pamtester sshd alice acct_mgmt")
+    # The console login keeps strict access.
+    joined.fail("pamtester login alice acct_mgmt")
+    # A local user gets no keys from sssd, even when AD has the same name.
+    joined.succeed('test -z "$(/etc/ssh/authorized_keys_command alice)"')
+    # The stack without pam_localuser refuses alice: that was the outage.
+    joined.fail("pamtester strict-only alice acct_mgmt")
+    # A user that is not local still goes through pam_sss and fails.
+    joined.fail("pamtester sshd ghost acct_mgmt")
+
+    # A manual stop of sssd holds: the path unit does not start it again.
+    joined.succeed("systemctl stop sssd")
+    joined.sleep(5)
+    joined.fail("systemctl is-active sssd")
+    joined.succeed("test $(systemctl show sssd -p ActiveState --value) = inactive")
+
+    # A real SSH login as the local user.
+    joined.wait_for_unit("sshd.service")
+    joined.succeed("install -m 600 ${keys.snakeOilPrivateKey} /tmp/id")
+    joined.succeed(
+        "ssh -i /tmp/id -o StrictHostKeyChecking=no -o BatchMode=yes"
+        " alice@localhost true"
+    )
+
+    # fresh: join 1 fails, join 2 fails its test and loses its keytab, join
+    # 3 succeeds, and sssd starts.
+    fresh.wait_for_unit("multi-user.target")
+    fresh.wait_until_succeeds("systemctl is-active ad-join", timeout=180)
+    fresh.succeed("test $(cat /run/adcli-join) -eq 3")
+    fresh.succeed("test $(cat /run/adcli-testjoin) -eq 2")
+    fresh.succeed("test -e /etc/krb5.keytab")
+    fresh.wait_until_succeeds(
+        "test $(systemctl show sssd -p ExecMainStartTimestampMonotonic --value) -gt 0",
+        timeout=60,
+    )
+    fresh.succeed("pamtester sshd alice acct_mgmt")
+  '';
+}

@@ -96,10 +96,20 @@ in
       before = [ "sssd.service" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      unitConfig.ConditionPathExists = "!/etc/krb5.keytab";
+      # A host that boots while loom and spindle are down cannot join. Try
+      # again every 2 minutes until it can, with no start limit.
+      # svc-lnx-join is under PSO-Service, which has no lockout (ad/README.md),
+      # so the retries cannot lock the account. sssd-keytab.path starts sssd
+      # when the keytab appears.
+      unitConfig = {
+        ConditionPathExists = "!/etc/krb5.keytab";
+        StartLimitIntervalSec = 0;
+      };
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "2min";
       };
       path = [ pkgs.adcli ];
       # --ldap-passwd: Server 2025 refuses SASL/GSSAPI for a password join.
@@ -116,7 +126,13 @@ in
           --host-fqdn=${host}.${domain} \
           --ldap-passwd \
           --stdin-password
-        adcli testjoin --domain=${domain} --domain-controller=${builtins.head dcs}
+        # A keytab from a join that does not test as good would end the
+        # retries (ConditionPathExists above). Remove it, so the next
+        # retry joins again.
+        if ! adcli testjoin --domain=${domain} --domain-controller=${builtins.head dcs}; then
+          rm -f /etc/krb5.keytab
+          exit 1
+        fi
       '';
     };
 
@@ -173,13 +189,45 @@ in
       };
     };
 
+    # sssd skips its start while /etc/krb5.keytab is missing. Start it when
+    # the keytab appears: from a retry of ad-join, a join by hand, or a join
+    # whose testjoin failed after it wrote the keytab.
+    #
+    # The path unit starts a oneshot helper, not sssd itself. A path unit
+    # starts its unit again each time that unit stops while the path exists.
+    # With sssd as the unit, a switch would start the old sssd again right
+    # after its stop, and a manual stop of sssd would not hold. The helper
+    # stays active (RemainAfterExit), so it runs once per boot or per join.
+    systemd.paths.sssd-keytab = {
+      wantedBy = [ "multi-user.target" ];
+      pathConfig = {
+        PathExists = "/etc/krb5.keytab";
+        Unit = "sssd-keytab.service";
+      };
+    };
+    systemd.services.sssd-keytab = {
+      description = "Start sssd when /etc/krb5.keytab exists";
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${config.systemd.package}/bin/systemctl --no-block start sssd.service";
+      };
+    };
+
     # altSecurityIdentities also holds certificate mappings. Pass on only the
     # SSH keys. sshd refuses a command under /nix/store (group-writable), so
     # it goes in /etc, as services.sssd.sshAuthorizedKeysIntegration does.
     environment.etc."ssh/authorized_keys_command" = {
       mode = "0755";
+      # A local account gets only the keys that NixOS gives it. An AD account
+      # with the same name must not add its keys, because pam_localuser skips
+      # the AD access check for local accounts. tests/local-ad-names.nix stops
+      # such a pair in ad/org.json, but not one made by hand in AD.
       text = ''
         #!/bin/sh
+        if ${pkgs.gawk}/bin/awk -F: -v u="$1" '$1 == u { f = 1 } END { exit !f }' /etc/passwd; then
+          exit 0
+        fi
         ${pkgs.sssd}/bin/sss_ssh_authorizedkeys "$1" | ${pkgs.gnused}/bin/sed -n 's/^SSHKey://p'
       '';
     };
@@ -190,9 +238,24 @@ in
 
     # Without strict access, pam_unix accepts an AD user that sssd's
     # simple_allow_groups refused.
+    #
+    # Strict access also sends local users through pam_sss. When sssd is down
+    # (loom and spindle down), pam_sss returns a system error, and every SSH
+    # login fails: the local admins, root's deploys and the CI deploy keys.
+    # pam_localuser skips the pam_sss line for a user in /etc/passwd. sshd
+    # takes keys only, and a local user gets only the keys that NixOS gives it
+    # (see authorized_keys_command above). The console login
+    # keeps strict access: it takes AD passwords, so an AD account with a
+    # local name must still pass the AD check there.
     security.pam.services.sshd = {
       sssdStrictAccess = true;
       makeHomeDir = true;
+      rules.account.localuser = {
+        # Directly before pam_sss: success=1 skips exactly one line.
+        order = config.security.pam.services.sshd.rules.account.sss.order - 1;
+        control = "[success=1 default=ignore]";
+        modulePath = "${config.security.pam.package}/lib/security/pam_localuser.so";
+      };
     };
     security.pam.services.login.sssdStrictAccess = true;
 

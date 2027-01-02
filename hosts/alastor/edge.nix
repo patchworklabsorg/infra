@@ -148,6 +148,8 @@ in
         };
         # Every URL, even after one fails: staging and production are separate.
         # A failed Slack post doesn't fail the unit, and doesn't stop the count.
+        # The unit fails only once the alert is due: a deploy that restarts Traefik
+        # here stops it for 16 to 19 s, and rolls back when it sees a failed unit.
         script = ''
           status=0
           say() {
@@ -168,9 +170,9 @@ in
               echo 0 > "$file"
             else
               echo "no answer from $url" >&2
-              status=1
               failed=$((failed + 1))
               echo "$failed" > "$file"
+              [ "$failed" -lt ${toString alertAfter} ] || status=1
               if [ "$failed" -eq ${toString alertAfter} ]; then
                 say ":rotating_light: alastor has had no answer from $host for $failed minutes (krater-edge-ping). Its runners likely can't reach it either. Check weft and the Krater service; the edge-ping runbook is in docs/guides/compute-runbook.md."
               elif [ "$failed" -gt ${toString alertAfter} ] && [ $(( (failed - ${toString alertAfter}) % ${toString remindEvery} )) -eq 0 ]; then

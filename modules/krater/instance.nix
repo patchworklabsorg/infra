@@ -159,11 +159,15 @@ let
   partnerSitesMount = "/run/secrets/partner-sites.json";
   partnerBusyOn = partnerOn && cfg.compute.partnerBusyDir != null;
   partnerBusyMount = "/run/partner-busy";
+  azureOn = cfg.compute.enable && cfg.compute.azure.enable;
+  # Where the worker sees compute.azure.credentialsFile. Only the worker gets it.
+  azureCredentialsMount = "/run/secrets/azure-credentials.json";
   # What Krater Compute rents from, in Krater's order.
   computeProviders = [
     "vast"
   ]
   ++ lib.optional cfg.compute.lambda.enable "lambda"
+  ++ lib.optional azureOn "azure"
   ++ lib.optional partnerOn "partner";
 
   # Non-secret settings for the portal, worker and migrations. Krater refuses to start in production
@@ -210,6 +214,18 @@ let
   // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable) {
     KRATER_LAMBDA_MODE = "live";
     KRATER_LAMBDA_SSH_KEY_NAME = cfg.compute.lambda.sshKeyName;
+  }
+  # The path is the worker's: the portal's containers have no such file, and never read it.
+  // lib.optionalAttrs azureOn {
+    KRATER_AZURE_MODE = "live";
+    KRATER_AZURE_CREDENTIALS_FILE = azureCredentialsMount;
+    KRATER_AZURE_RESOURCE_GROUP = cfg.compute.azure.resourceGroup;
+    KRATER_AZURE_REGIONS = lib.concatStringsSep "," cfg.compute.azure.regions;
+  }
+  // lib.optionalAttrs (azureOn && cfg.compute.azure.builds) {
+    # Krater builds teams' definition files on Azure itself, in the jobs' subscription, resource group and login.
+    KRATER_COMPUTE_DEFINITION_BUILDER = "azure";
+    KRATER_AZURE_BUILDS_SHARE_JOBS_SUBSCRIPTION = "true";
   }
   // lib.optionalAttrs (cfg.weave.cliClientId != "") {
     KRATER_WEAVE_CLI_CLIENT_ID = cfg.weave.cliClientId;
@@ -817,6 +833,42 @@ in
           '';
         };
       };
+      azure = {
+        enable = lib.mkEnableOption ''
+          renting CPU machines on Microsoft Azure too (KRATER_COMPUTE_PROVIDERS gets `azure`; Krater's
+          docs/compute/azure.md). Needs compute.enable and a Krater build with one resource group per Krater
+          (patchworklabsorg/krater#359). Each Krater needs Azure's own transfer price cap on /admin/compute too
+        '';
+        credentialsFile = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "/run/krater/azure-credentials.json";
+          description = ''
+            The service principal's login, JSON with tenant_id, client_id, client_secret and subscription_id (an
+            agenix secret). Mounted read-only in the worker alone. As partnerSitesFile: a real file at a fixed path
+            (`symlink = false`) that uid 999 can read, in a directory only root can enter.
+          '';
+        };
+        resourceGroup = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          example = "rg-ganymede-sandbox";
+          description = ''
+            The resource group, made by an admin, that all this Krater's machines go in. The service principal's
+            role is on that group alone. Krater deletes what it finds there named like one of its machines' parts,
+            so the group is for one Krater only.
+          '';
+        };
+        regions = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ "eastus2" ];
+          description = "The regions Krater rents in (KRATER_AZURE_REGIONS).";
+        };
+        builds = lib.mkEnableOption ''
+          Krater building teams' definition files itself on Azure (KRATER_COMPUTE_DEFINITION_BUILDER=azure), with the
+          jobs' login and resource group. Needs compute.azure.enable and compute.definitionFiles
+        '';
+      };
       partnerSitesFile = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -1032,6 +1084,16 @@ in
                 cfg.compute.lambda.enable
                 -> cfg.compute.enable && cfg.compute.lambda.keyFile != null && cfg.compute.lambda.sshKeyName != "";
               message = "patchwork.services.${optName}.compute.lambda needs compute.enable, keyFile and sshKeyName";
+            }
+            {
+              assertion =
+                cfg.compute.azure.enable
+                -> cfg.compute.enable && cfg.compute.azure.credentialsFile != null && cfg.compute.azure.resourceGroup != "";
+              message = "patchwork.services.${optName}.compute.azure needs compute.enable, credentialsFile and resourceGroup";
+            }
+            {
+              assertion = cfg.compute.azure.builds -> cfg.compute.azure.enable && cfg.compute.definitionFiles;
+              message = "patchwork.services.${optName}.compute.azure.builds needs compute.azure.enable and compute.definitionFiles";
             }
             {
               # The gateway reaches the portal through nginx on this host, and each blue/green switch restarts it.
@@ -1319,6 +1381,7 @@ in
               ${hostArgs} \
               --env-file ${envDir}/worker.env \
               ${appArgs} \
+              ${lib.optionalString azureOn "--mount type=bind,source=${cfg.compute.azure.credentialsFile},target=${azureCredentialsMount},readonly"} \
               --restart no \
               "$(cat ${envDir}/image)" \
               procrastinate --app=krater.worker.app.app worker --concurrency=2

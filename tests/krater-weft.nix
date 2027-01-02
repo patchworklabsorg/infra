@@ -626,10 +626,20 @@ pkgs.runCommand "krater-weft" { } ''
   order=$(grep -nE '^ *(load\(get_settings\(\)\.partner_sites_file\)|docker run --detach .*|move_worker|serve "\$new"|docker stop .*)$' partner-web | tail -5 | sed 's/^[0-9]*: *//; s/ .*//')
   test "$order" = "$(printf '%s\n' 'load(get_settings().partner_sites_file)' docker move_worker serve docker)"
   for f in partner-web partner-worker; do
-    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,lambda,partner ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,lambda,azure,partner ' "$f"
     grep -F -- '--env KRATER_PARTNER_SITES_FILE=/run/secrets/partner-sites.json ' "$f"
     grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
     grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
+  done
+  # Azure: staging rents in its own resource group. Only the worker gets the login file; the portal's containers
+  # get the settings, never the file.
+  amount="--mount type=bind,source=/run/krater/azure-credentials.json,target=/run/secrets/azure-credentials.json,readonly"
+  grep -F -- "$amount" partner-worker
+  absent "target=/run/secrets/azure-credentials.json" partner-web
+  for f in partner-web partner-worker; do
+    grep -F -- '--env KRATER_AZURE_MODE=live ' "$f"
+    grep -F -- '--env KRATER_AZURE_RESOURCE_GROUP=rg-ganymede-sandbox ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_DEFINITION_BUILDER=azure ' "$f"
   done
   ${lib.optionalString (!hasProdPartnerSites) ''
     for f in ${pvc.krater-prod-web.serviceConfig.ExecStart} ${pvc.krater-prod-worker.serviceConfig.ExecStart}; do
@@ -649,6 +659,9 @@ pkgs.runCommand "krater-weft" { } ''
     # The folder of the sites' busy times, and where Krater finds it.
     grep -F -- '--mount type=bind,source=/var/lib/krater-partner-busy,target=/run/partner-busy,readonly' "$f"
     grep -F -- '--env KRATER_PARTNER_BUSY_DIR=/run/partner-busy ' "$f"
+    # Azure stays off in production for now: no settings, no login file.
+    absent KRATER_AZURE "$f"
+    absent azure-credentials "$f"
     # Its own reserve, never staging's.
     grep -F -- '--env KRATER_COMPUTE_IMAGE_RESERVE_PERCENT=30 ' "$f"
     absent IMAGE_RESERVE_PERCENT=70 "$f"

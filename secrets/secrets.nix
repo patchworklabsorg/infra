@@ -137,6 +137,20 @@ in
     weft
   ];
 
+  # The Azure service principals Krater's Compute rents with, one for each
+  # Krater: JSON with tenant_id, client_id, client_secret and subscription_id.
+  # Each one's role is on its own resource group alone (rg-ganymede-sandbox
+  # for staging, rg-ganymede-prod for production; Krater's
+  # docs/compute/azure.md). Only Krater's worker reads them.
+  "krater-staging-azure.age".publicKeys = [
+    jsp
+    weft
+  ];
+  "krater-azure.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Krater's keys for its Cloudflare R2 buckets, one bucket and one key per
   # environment (krater-staging-compute, krater-production-compute, in the
   # Patchwork Labs account). Each key can read, write and list objects in its

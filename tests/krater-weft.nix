@@ -429,8 +429,8 @@ let
       && lib.hasInfix "krater-staging.patchworklabs.org/healthz/edge" edgeOff.systemd.services.krater-edge-ping.script
       && !(lib.hasInfix "//krater.patchworklabs.org" edgeOff.systemd.services.krater-edge-ping.script);
     # Without it, a deploy that restarts Traefik on alastor can roll back.
-    "edge ping retries before it fails" =
-      lib.hasInfix "timeout 25 curl -fsS -o /dev/null --max-time 20 --retry 4 --retry-delay 5 --retry-max-time 20 --retry-all-errors \"$url\"" edgeOff.systemd.services.krater-edge-ping.script;
+    "one missed edge ping doesn't fail its unit" =
+      lib.hasInfix "[ \"$failed\" -lt 3 ] || status=1" edgeOff.systemd.services.krater-edge-ping.script;
     # Krater can't say it's down: alastor's ping does, once its webhook is set.
     "edge alert off without its webhook" =
       edgeOff.patchwork.edge.kraterEdgeAlertWebhookFile == null

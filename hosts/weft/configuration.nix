@@ -102,8 +102,8 @@ in
   # (measured on 2026-12-24, patchworklabsorg/infra#141).
   networking.resolvconf.extraOptions = lib.mkForce [ ];
 
-  # Krater writes 150 to 300 MB a day, so this keeps a week or more. The limit
-  # in modules/common keeps only a few days.
+  # Krater writes 150 to 300 MB a day, so this keeps about 6 to 13 days. The
+  # limit in modules/common keeps about half of that.
   services.journald.extraConfig = "SystemMaxUse=2G";
   patchwork.lanAddress = "10.90.3.61";
   patchwork.banner.role = "krater host";

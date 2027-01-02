@@ -94,6 +94,8 @@ let
         # container config reaches the container on the host's next switch.
         systemd.services.central-db-setup.restartTriggers = builtins.attrValues c.passwordFiles;
         networking.firewall.enable = false;
+        # Each container has its own journal, and modules/common is not in it.
+        services.journald.extraConfig = "SystemMaxUse=500M";
         system.stateVersion = "26.05";
       };
   };

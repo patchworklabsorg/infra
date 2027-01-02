@@ -418,35 +418,46 @@ let
         )
       );
   # Shared mailboxes and lists in Exchange, from $SharedMailboxes and $Lists.
-  # These are not in AD, so Build sees no conflict. Each entry is one line that
-  # starts with `@{ Name = '...'`, with an optional `Aliases = @('...', '...')`.
-  quoted = s: map builtins.head (builtins.filter builtins.isList (builtins.split "'([^']*)'" s));
+  # These are not in AD, so Build sees no conflict. Each entry must be one line:
+  #   @{ Name = 'conduct'; ...; Aliases = @('coc', 'other'); ... }
+  # Any other form of an entry fails here, so it cannot pass without a check.
   exchangeScript = builtins.readFile ../exchange/setup-shared-addresses.ps1;
-  exchangeEntries = builtins.filter (l: builtins.match "[[:space:]]*@[{].*" l != null) (
-    lib.splitString "\n" exchangeScript
-  );
+  exchangeFail =
+    what: throw "exchange/setup-shared-addresses.ps1: tests/ad-org.nix cannot read ${what}";
+  # The lines between `$<name> = @(` and the `)` on its own line.
+  exchangeTable =
+    name:
+    let
+      parts = lib.splitString "\n\$${name} = @(\n" exchangeScript;
+    in
+    if builtins.length parts != 2 || lib.hasInfix "\$${name} +=" exchangeScript then
+      exchangeFail "the table \$${name}"
+    else
+      builtins.filter (l: builtins.match "[[:space:]]*(#.*)?" l == null) (
+        lib.splitString "\n" (builtins.head (lib.splitString "\n)" (lib.last parts)))
+      );
   exchangeLocalsOf =
     l:
     let
-      name = builtins.match "[[:space:]]*@[{] Name = '([^']+)';.*" l;
-      aliases = builtins.match ".*; Aliases = @[(]([^)]*)[)].*" l;
+      name = builtins.match "[[:space:]]*@[{] Name = '([^']+)';.*[}]" l;
+      aliases = builtins.match ".*; Aliases = @[(]('[^']+'(, '[^']+')*)[)].*" l;
     in
-    # An entry in another form must fail here, not pass without a check.
-    if name == null || (aliases == null && lib.hasInfix "Aliases" l) then
-      throw "exchange/setup-shared-addresses.ps1: tests/ad-org.nix cannot read this entry: ${l}"
+    if
+      name == null
+      || builtins.length (lib.splitString "@{" l) != 2
+      || (aliases == null && lib.hasInfix "aliases" (lib.toLower l))
+    then
+      exchangeFail "this entry: ${l}"
     else
-      name ++ lib.optionals (aliases != null) (quoted (builtins.head aliases));
-  exchangeEmails =
-    let
-      locals = lib.concatMap exchangeLocalsOf exchangeEntries;
-    in
-    # Proof that the two tables were found: one mailbox, one of its aliases, one list.
-    assert lib.assertMsg (lib.all (n: lib.elem n locals) [
-      "conduct"
-      "coc"
-      "board"
-    ]) "exchange/setup-shared-addresses.ps1: tests/ad-org.nix did not find the shared addresses";
-    map (n: "${n}@${org.upnSuffix}") locals;
+      name
+      ++ lib.optionals (aliases != null) (
+        map (lib.removeSuffix "'") (
+          map (lib.removePrefix "'") (lib.splitString ", " (builtins.head aliases))
+        )
+      );
+  exchangeEmails = map (n: "${n}@${org.upnSuffix}") (
+    lib.concatMap exchangeLocalsOf (exchangeTable "SharedMailboxes" ++ exchangeTable "Lists")
+  );
   otherDomainLocals = map (e: builtins.head (lib.splitString "@" e)) (
     builtins.filter (e: !lib.hasSuffix "@${org.upnSuffix}" e) workspaceEmails
   );

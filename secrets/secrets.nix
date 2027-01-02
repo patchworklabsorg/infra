@@ -387,7 +387,8 @@ in
   # Emojibot (emojibot.patchworklabs.org on warp) runtime env. Must contain:
   #   SLACK_SIGNING_SECRET=...  SLACK_BOT_TOKEN=xoxb-...  (the Emojibot Slack app)
   #   SLACK_BOT_USER_TOKEN=xoxc-...  SLACK_COOKIE="d=xoxd-..."
-  #     (a browser session of the service account: a plain member, not an admin)
+  #     (the browser session of selvage-env.age: SLACK_BROWSER_TOKEN, and "d=" and
+  #     SLACK_BROWSER_COOKIE. A new session must go in both files)
   "emojibot-env.age".publicKeys = [
     jsp
     warp

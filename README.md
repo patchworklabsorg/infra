@@ -474,18 +474,18 @@ Do "Selvage on twill" first: twill must exist, with its host key in `secrets/sec
 
 [Emojibot](https://github.com/taciturnaxolotl/emojibot) adds custom emoji to the Patchwork Slack. A member posts an image in #emojibot with the emoji name as the text, and picks a button in the thread. `hosts/warp/emojibot.nix` is the instance. `modules/emojibot` is the service module and the package, which is pinned to one commit. It runs without Docker and has no database.
 
-Slack has no API to add an emoji outside Enterprise, so the bot uses the browser session of a Slack user. Use a service account that is a plain member, not an admin: the session can do all that its account can do, and a plain member can delete only the emoji that it added. Any member of #emojibot can delete any emoji that the bot added.
+Slack has no API to add an emoji outside Enterprise, and in our workspace only admins can add one. So the bot uses the browser session that Selvage has in `selvage-env.age`. That session can do all that its account can do. When it ends, the bot and Selvage both stop using it, and a new one must go in both files. Only the people in `admins` and the workspace admins can delete an emoji with the bot.
 
 To set it up, in this order:
 
-1. Get a Slack app. Make a new one from the manifest in the [Emojibot README](https://github.com/taciturnaxolotl/emojibot/blob/69645d618653985f55f3d4eb8936cc70325c78c4/README.md#slack-app-manifest). Or use the old Emojibot app, but first regenerate its signing secret, revoke its tokens and install it again: the person who ran it before has the old values.
-2. Write the secret: `cd secrets && agenix -e emojibot-env.age`. The keys are in `secrets/secrets.nix`. For `SLACK_BOT_USER_TOKEN` and `SLACK_COOKIE`, sign in to Slack in a private browser window as the service account, add an emoji on the "Customize" page, and copy `token` and the `d` cookie from the `emoji.add` request. Close the window, but do not sign out: that ends the session.
+1. Get a Slack app. Make a new one from the manifest in the [Emojibot README](https://github.com/taciturnaxolotl/emojibot/blob/69645d618653985f55f3d4eb8936cc70325c78c4/README.md#slack-app-manifest). We use the app `A079D6XTZS7`. Its icon is `modules/emojibot/slack-app-icon.svg`.
+2. Write the secret: `cd secrets && agenix -e emojibot-env.age`. The keys are in `secrets/secrets.nix`. `SLACK_BOT_USER_TOKEN` is `SLACK_BROWSER_TOKEN` of `selvage-env.age`. `SLACK_COOKIE` is `d=` and then `SLACK_BROWSER_COOKIE`. To make a new session, sign in to Slack in a private browser window, add an emoji on the "Customize" page, and copy `token` and the `d` cookie from the `emoji.add` request. Close the window, but do not sign out: that ends the session.
 3. Commit the `.age` file and merge it. warp starts the bot.
 4. In `jaspermayone/infra`, run `nix flake update patchwork-infra` and deploy alastor, for the route.
 5. Merge a proxied A record for `emojibot` to alastor in `patchworklabsorg/dns`.
 6. In the Slack app, set the request URL of "Event Subscriptions" and of "Interactivity" to `https://emojibot.patchworklabs.org/slack`. Invite the bot to #emojibot.
 
-To check it, run `curl -s 127.0.0.1:3011/health` on warp. This checks the bot token only. No answer means that the bot stops and starts again, for example because Slack refused the bot token: read the log. If uploads fail and the log shows `invalid_auth`, the browser session ended: do step 2 again.
+To check it, run `curl -s 127.0.0.1:3011/health` on warp. This checks the bot token only. No answer means that the bot stops and starts again, for example because Slack refused the bot token: read the log. If uploads fail and the log shows `invalid_auth`, the browser session ended: do step 2 again, for Selvage also.
 
 The log is `journalctl -u emojibot`. `modules/emojibot/package.nix` says how to update the bot.
 

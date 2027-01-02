@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-label="Emojibot">
+  <!-- An emoji as a stitched patch, with a teal patch that adds one. Patchwork palette (internal-docs design/tokens.md).
+       The ground is square and full-bleed because Slack rounds the corners itself. Slack takes only the PNG:
+       rsvg-convert -w 1024 -h 1024 slack-app-icon.svg -o slack-app-icon.png -->
+  <rect width="512" height="512" fill="#2a2050"/>
+  <rect x="60" y="60" width="352" height="352" rx="96" fill="#9b7fd4"/>
+  <rect x="86" y="86" width="300" height="300" rx="72" fill="none" stroke="#f7f5fb" stroke-width="9" stroke-dasharray="20 16" stroke-linecap="round"/>
+  <rect x="154" y="142" width="42" height="68" rx="21" fill="#2a2050"/>
+  <rect x="276" y="142" width="42" height="68" rx="21" fill="#2a2050"/>
+  <path d="M166 250 a70 62 0 0 0 140 0 Z" fill="#2a2050" stroke="#2a2050" stroke-width="16" stroke-linejoin="round"/>
+  <rect x="314" y="314" width="156" height="156" rx="38" fill="#2aa187" stroke="#2a2050" stroke-width="20"/>
+  <path d="M392 354 V430 M354 392 H430" stroke="#f7f5fb" stroke-width="26" stroke-linecap="round"/>
+</svg>

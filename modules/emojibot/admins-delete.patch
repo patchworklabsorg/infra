@@ -1,0 +1,22 @@
+The bot deletes each emoji that the text of the message names, also one that it
+did not add. Its session belongs to an admin, so Slack does not stop that. So the
+author of a message cannot delete: only ADMINS and the admins of the workspace.
+
+--- a/src/features/deleteModal.ts
++++ b/src/features/deleteModal.ts
+@@ -87,13 +87,11 @@
+ 				})
+ 				.then((res) => res.user?.is_admin);
+ 
+-			const isAuthor = body.message.user === body.user.id;
+-
+-			if (!config.admins.includes(body.user.id) && !isAdmin && !isAuthor) {
++			if (!config.admins.includes(body.user.id) && !isAdmin) {
+ 				await context.client.views.open({
+ 					trigger_id: payload.trigger_id,
+ 					view: errorView(
+-						"Only authorized admins or the emoji author can delete emojis added with emojibot.",
++						"Only admins can delete emojis. Ask one of them in this channel.",
+ 					),
+ 				});
+ 				return;

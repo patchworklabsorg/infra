@@ -473,17 +473,18 @@ Do "Selvage on twill" first: twill must exist, with its host key in `secrets/sec
 
 [Emojibot](https://github.com/taciturnaxolotl/emojibot) adds custom emoji to the Patchwork Slack. A member posts an image in #emojibot with the emoji name as the text, and picks a button in the thread. `hosts/warp/emojibot.nix` is the instance. `modules/emojibot` is the service module and the package, which is pinned to one commit. It runs without Docker and has no database.
 
-Slack has no API to add an emoji outside Enterprise, so the bot uses the browser session of a Slack user. Use a service account that is a plain member, not an admin: the session can do all that its account can do, and a plain member can delete only the emoji that it added.
+Slack has no API to add an emoji outside Enterprise, so the bot uses the browser session of a Slack user. Use a service account that is a plain member, not an admin: the session can do all that its account can do, and a plain member can delete only the emoji that it added. Any member of #emojibot can delete any emoji that the bot added.
 
 To set it up, in this order:
 
-1. Write the secret: `cd secrets && agenix -e emojibot-env.age`. The keys are in `secrets/secrets.nix`. For the last two, sign in to Slack in a browser as the service account, add an emoji on the "Customize" page, and copy `token` and the `d` cookie from the `emoji.add` request. Do not sign out of that session: this ends it. Close the window.
-2. Merge it. warp starts the bot.
-3. In `jaspermayone/infra`, run `nix flake update patchwork-infra` and deploy alastor, for the route.
-4. Merge a proxied A record for `emojibot` to alastor in `patchworklabsorg/dns`.
-5. In the Slack app, set the request URL of "Event Subscriptions" and of "Interactivity" to `https://emojibot.patchworklabs.org/slack`. Invite the bot to #emojibot.
+1. Get a Slack app. Make a new one from the manifest in the [Emojibot README](https://github.com/taciturnaxolotl/emojibot/blob/69645d618653985f55f3d4eb8936cc70325c78c4/README.md#slack-app-manifest). Or use the old Emojibot app, but first regenerate its signing secret, revoke its tokens and install it again: the person who ran it before has the old values.
+2. Write the secret: `cd secrets && agenix -e emojibot-env.age`. The keys are in `secrets/secrets.nix`. For `SLACK_BOT_USER_TOKEN` and `SLACK_COOKIE`, sign in to Slack in a private browser window as the service account, add an emoji on the "Customize" page, and copy `token` and the `d` cookie from the `emoji.add` request. Close the window, but do not sign out: that ends the session.
+3. Commit the `.age` file and merge it. warp starts the bot.
+4. In `jaspermayone/infra`, run `nix flake update patchwork-infra` and deploy alastor, for the route.
+5. Merge a proxied A record for `emojibot` to alastor in `patchworklabsorg/dns`.
+6. In the Slack app, set the request URL of "Event Subscriptions" and of "Interactivity" to `https://emojibot.patchworklabs.org/slack`. Invite the bot to #emojibot.
 
-To check it, run `curl -s 127.0.0.1:3011/health` on warp. This checks the bot token only. If an upload fails with `invalid_auth`, the browser session ended: do step 1 again.
+To check it, run `curl -s 127.0.0.1:3011/health` on warp. This checks the bot token only. No answer means that the bot stops and starts again, for example because Slack refused the bot token: read the log. If uploads fail and the log shows `invalid_auth`, the browser session ended: do step 2 again.
 
 The log is `journalctl -u emojibot`. `modules/emojibot/package.nix` says how to update the bot.
 

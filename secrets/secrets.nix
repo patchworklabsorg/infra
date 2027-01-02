@@ -373,7 +373,6 @@ in
   #   SLACK_SIGNING_SECRET=...  SLACK_BOT_TOKEN=xoxb-...  (the Emojibot Slack app)
   #   SLACK_BOT_USER_TOKEN=xoxc-...  SLACK_COOKIE="d=xoxd-..."
   #     (a browser session of the service account: a plain member, not an admin)
-  #   HACKCLUB_AI_TOKEN=...  (optional, for "remove bg")
   "emojibot-env.age".publicKeys = [
     jsp
     warp

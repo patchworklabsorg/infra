@@ -50,6 +50,7 @@ in
 stdenvNoCC.mkDerivation {
   pname = "emojibot";
   inherit version src;
+  patches = [ ./only-slack-hosts.patch ];
   nativeBuildInputs = [
     bun
     makeBinaryWrapper

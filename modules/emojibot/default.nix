@@ -7,14 +7,16 @@
 #     emoji.add and emoji.remove, because Slack has no API for them outside
 #     Enterprise. The session can do all that its user can do, so use a service
 #     account that is a plain member. Slack then also limits emoji.remove to
-#     the emoji that this account added. The bot itself does not: a member
-#     picks the name to delete by the text of their own message.
+#     the emoji that this account added. The bot itself does not check who
+#     added an emoji: any member of the channel can delete any emoji that the
+#     bot added, because the text of their own message gives the name.
 #
 # environmentFile must contain:
 #   SLACK_SIGNING_SECRET=...   SLACK_BOT_TOKEN=xoxb-...      (the Slack app)
 #   SLACK_BOT_USER_TOKEN=xoxc-...   SLACK_COOKIE="d=xoxd-..."  (the service account)
-# Optional: HACKCLUB_AI_TOKEN, for "remove bg". Without it, the bot uploads the
-# original image and says so.
+# "remove bg" is off: the bot uploads the original image and says so. To turn it
+# on, set BACKGROUND_REMOVAL_URL in that file to a server that takes an image by
+# POST and returns a PNG.
 # Do not set SLACK_APP_TOKEN: the library then uses Socket Mode and does not
 # check request signatures.
 {
@@ -64,7 +66,7 @@ in
 
     admins = lib.mkOption {
       type = lib.types.nonEmptyListOf lib.types.str;
-      description = "Slack user IDs that may act on the emoji of others. Slack workspace admins always can.";
+      description = "Slack user IDs that may use the buttons and shortcuts on the messages of others. Slack workspace admins always can.";
     };
 
     environmentFile = lib.mkOption {
@@ -88,10 +90,15 @@ in
         SLACK_CHANNEL = cfg.channel;
         ADMINS = lib.concatStringsSep "," cfg.admins;
         HOME = "/run/emojibot";
+        # A closed port. With no URL, the bot sends the image to Hack Club's
+        # Replicate proxy, even without a token for it.
+        BACKGROUND_REMOVAL_URL = "http://127.0.0.1:9/";
       };
       serviceConfig = {
         ExecStart = lib.getExe cfg.package;
         EnvironmentFile = cfg.environmentFile;
+        # See the header: it turns the signature check off.
+        UnsetEnvironment = "SLACK_APP_TOKEN";
         Restart = "always";
         RestartSec = 10;
 

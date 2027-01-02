@@ -1,0 +1,21 @@
+The bot sends the browser session's cookie with each download. Slack gives the
+URL of an external file as it is, so without this check a member could make the
+bot send the cookie to their own server.
+
+--- a/src/services/file-manager.ts
++++ b/src/services/file-manager.ts
+@@ -3,6 +3,14 @@
+ import { readdir } from "fs/promises";
+ 
+ export async function downloadSlackFile(url: string): Promise<Buffer> {
++	const { protocol, hostname, port } = new URL(url);
++	if (
++		protocol !== "https:" ||
++		port !== "" ||
++		!["files.slack.com", `${process.env.SLACK_WORKSPACE}.slack.com`].includes(hostname)
++	) {
++		throw new Error("This file is not stored in Slack");
++	}
+ 	const response = await fetch(url, {
+ 		headers: {
+ 			Cookie: process.env.SLACK_COOKIE ?? "",

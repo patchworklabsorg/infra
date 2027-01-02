@@ -32,11 +32,10 @@
 # Azure: staging rents CPU machines and builds definition files there, in the
 # resource group rg-ganymede-sandbox, once secrets/krater-staging-azure.age
 # exists (Krater's docs/compute/azure.md). The secret is the service
-# principal's JSON login; its role is on that group alone. Production's login
-# is secrets/krater-azure.age (rg-ganymede-prod); it is declared, but
-# production's compute.azure stays off until staging's test passes and
-# Krater's `production` branch has patchworklabsorg/krater#359. Set Azure's
-# transfer price cap on each Krater's /admin/compute first. To turn it off,
+# principal's JSON login; its role is on that group alone. Production does the
+# same in rg-ganymede-prod, with secrets/krater-azure.age. Each Krater needs
+# Azure's own transfer price cap on its /admin/compute: without one, no job
+# finds a machine there. To turn it off,
 # set compute.azure.enable = false once nothing of Krater's is left in the
 # group: only the worker's listings delete what a destroyed machine leaves.
 #
@@ -547,13 +546,13 @@ in
     compute.partnerSitesFile =
       if hasProdPartnerSites then config.age.secrets.krater-partner-sites.path else null;
     compute.definitionFiles = hasProdPartnerSites;
-    # Azure, in production's own resource group, once staging's test passes
-    # (see the comment at the top): set enable = true then.
+    # Azure, as on staging, in production's own resource group (see the comment
+    # at the top). Builds share the jobs' login and group.
     compute.azure = lib.mkIf hasProdAzure {
-      enable = false;
+      enable = true;
       credentialsFile = config.age.secrets.krater-azure.path;
       resourceGroup = "rg-ganymede-prod";
-      builds = false;
+      builds = hasProdPartnerSites;
     };
     # Fernet keys for project secrets, one per line, newest first. A backup is
     # in 1Password (Patchwork Labs, "Krater production Fernet key").

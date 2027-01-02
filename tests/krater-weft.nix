@@ -652,20 +652,25 @@ pkgs.runCommand "krater-weft" { } ''
   tr -d "'" < ${prodPartner.krater-prod-worker.serviceConfig.ExecStart} > prod-partner-worker
   for f in prod-partner-web prod-partner-worker; do
     grep -F -- "--mount type=bind,source=${prodPartnerSites},target=/run/secrets/partner-sites.json,readonly" "$f"
-    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,partner ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_PROVIDERS=vast,azure,partner ' "$f"
     grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
     grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
     absent /run/krater/ "$f"
     # The folder of the sites' busy times, and where Krater finds it.
     grep -F -- '--mount type=bind,source=/var/lib/krater-partner-busy,target=/run/partner-busy,readonly' "$f"
     grep -F -- '--env KRATER_PARTNER_BUSY_DIR=/run/partner-busy ' "$f"
-    # Azure stays off in production for now: no settings, no login file.
-    absent KRATER_AZURE "$f"
-    absent azure-credentials "$f"
+    # Azure: production rents in its own resource group, never staging's.
+    grep -F -- '--env KRATER_AZURE_MODE=live ' "$f"
+    grep -F -- '--env KRATER_AZURE_RESOURCE_GROUP=rg-ganymede-prod ' "$f"
+    grep -F -- '--env KRATER_COMPUTE_DEFINITION_BUILDER=azure ' "$f"
+    absent rg-ganymede-sandbox "$f"
     # Its own reserve, never staging's.
     grep -F -- '--env KRATER_COMPUTE_IMAGE_RESERVE_PERCENT=30 ' "$f"
     absent IMAGE_RESERVE_PERCENT=70 "$f"
   done
+  # Production's own Azure login, in the worker alone.
+  grep -F -- '--mount type=bind,source=/run/krater-prod/azure-credentials.json,target=/run/secrets/azure-credentials.json,readonly' prod-partner-worker
+  absent "target=/run/secrets/azure-credentials.json" prod-partner-web
   # A release reads the busy times before it starts. Staging has none.
   grep -F 'from krater.partner.busy_file import busy' prod-partner-web
   absent partner-busy partner-web

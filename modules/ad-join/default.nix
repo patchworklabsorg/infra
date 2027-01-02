@@ -109,15 +109,21 @@ in
         RemainAfterExit = true;
         Restart = "on-failure";
         RestartSec = "2min";
-        # sssd skipped its start while there was no keytab. sssd-keytab.path
-        # is not enough here: it runs once, and a join that failed its test
-        # can use up that run.
+        # sssd skips its start while there is no keytab.
         ExecStartPost = "${config.systemd.package}/bin/systemctl --no-block start sssd.service";
       };
       path = [ pkgs.adcli ];
       # --ldap-passwd: Server 2025 refuses SASL/GSSAPI for a password join.
       # --stdin-password keeps the password out of the process table.
       script = ''
+        # systemd does not check ConditionPathExists again before a retry. A
+        # keytab here is from a join by hand: keep it, and start sssd.
+        if [ -e /etc/krb5.keytab ]; then
+          exit 0
+        fi
+        # A keytab from a join that failed or stopped halfway would end the
+        # retries. Remove it, so the next retry joins again.
+        trap 'rm -f /etc/krb5.keytab' EXIT
         # Join and test against the same DC (the PDC emulator). A test
         # against the other DC can run before the new computer account
         # replicates, and then fails with "not found in Kerberos database".
@@ -129,13 +135,8 @@ in
           --host-fqdn=${host}.${domain} \
           --ldap-passwd \
           --stdin-password
-        # A keytab from a join that does not test as good would end the
-        # retries (ConditionPathExists above). Remove it, so the next
-        # retry joins again.
-        if ! adcli testjoin --domain=${domain} --domain-controller=${builtins.head dcs}; then
-          rm -f /etc/krb5.keytab
-          exit 1
-        fi
+        adcli testjoin --domain=${domain} --domain-controller=${builtins.head dcs}
+        trap - EXIT
       '';
     };
 
@@ -189,31 +190,6 @@ in
         # nixpkgs sets on-abnormal, which skips the exit code 1 of a provider timeout.
         Restart = lib.mkForce "on-failure";
         RestartSec = "30s";
-      };
-    };
-
-    # sssd skips its start while /etc/krb5.keytab is missing. Start it when
-    # the keytab appears from a join by hand. After its own join, ad-join
-    # starts sssd itself.
-    #
-    # The path unit starts a oneshot helper, not sssd itself. A path unit
-    # starts its unit again each time that unit stops while the path exists.
-    # With sssd as the unit, a switch would start the old sssd again right
-    # after its stop, and a manual stop of sssd would not hold. The helper
-    # stays active (RemainAfterExit), so it runs once per boot.
-    systemd.paths.sssd-keytab = {
-      wantedBy = [ "multi-user.target" ];
-      pathConfig = {
-        PathExists = "/etc/krb5.keytab";
-        Unit = "sssd-keytab.service";
-      };
-    };
-    systemd.services.sssd-keytab = {
-      description = "Start sssd when /etc/krb5.keytab exists";
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = "${config.systemd.package}/bin/systemctl --no-block start sssd.service";
       };
     };
 

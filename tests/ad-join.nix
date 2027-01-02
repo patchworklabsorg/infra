@@ -47,6 +47,11 @@ let
         # success=1 in the pam_localuser line skips the next line, which must
         # be the pam_sss account line.
         && accountNext "pam_localuser.so" "pam_sss.so" h.config.security.pam.services.sshd.text
+        && lib.hasInfix "account [success=1 default=ignore] " h.config.security.pam.services.sshd.text
+        # With passwords on, an AD password would open a local account of the
+        # same name, because pam_localuser skips the AD access check.
+        && h.config.services.openssh.settings.PasswordAuthentication == false
+        && h.config.services.openssh.settings.KbdInteractiveAuthentication == false
         # A local name gets no keys from AD: the /etc/passwd test comes
         # before the sssd lookup.
         && keysGuarded h.config.environment.etc."ssh/authorized_keys_command".text

@@ -8,6 +8,8 @@
 #   fresh:  has no keytab. A stub adcli fails the first join and the test of
 #           the second, so ad-join retries twice. The third join is good,
 #           and ad-join starts sssd.
+#   byhand: has no keytab, and every join of the stub adcli fails. A keytab
+#           from a join by hand ends the retries, stays, and starts sssd.
 #
 #   nix build .#checks.<system>.ad-join-outage
 { pkgs }:
@@ -41,6 +43,14 @@ let
       # stack before this change. It must fail for alice, or the test proves
       # nothing.
       security.pam.services.strict-only.sssdStrictAccess = true;
+      # A user that NSS knows and /etc/passwd does not, like an AD user.
+      services.userdbd.enable = true;
+      environment.etc."userdb/ghost.user".text = builtins.toJSON {
+        userName = "ghost";
+        uid = 4242;
+        gid = 100;
+        disposition = "regular";
+      };
       # No DNS: the DC names do not resolve, so each AD call fails at once.
       networking.nameservers = lib.mkForce [ ];
     };
@@ -86,6 +96,21 @@ pkgs.testers.runNixOSTest {
       };
     };
 
+  nodes.byhand =
+    { lib, pkgs, ... }:
+    {
+      imports = [ common ];
+      systemd.services.ad-join = {
+        path = lib.mkBefore [
+          (pkgs.writeShellScriptBin "adcli" ''
+            echo "$1" >> /run/adcli-calls
+            exit 1
+          '')
+        ];
+        serviceConfig.RestartSec = lib.mkForce "5s";
+      };
+    };
+
   testScript = ''
     start_all()
 
@@ -110,24 +135,38 @@ pkgs.testers.runNixOSTest {
     joined.succeed("pamtester sshd alice acct_mgmt")
     # The console login keeps strict access.
     joined.fail("pamtester login alice acct_mgmt")
-    # A local user gets no keys from sssd, even when AD has the same name.
-    joined.succeed('test -z "$(/etc/ssh/authorized_keys_command alice)"')
+    # A local user gets no keys from sssd, even when AD has the same name. A
+    # stub stands in for the sssd lookup, which has no answer here.
+    joined.succeed(
+        "printf '#!/bin/sh\\necho SSHKey:from-ad\\n' > /tmp/lookup && chmod +x /tmp/lookup"
+        " && sed 's|/nix/store/[^ ]*/sss_ssh_authorizedkeys|/tmp/lookup|'"
+        " /etc/ssh/authorized_keys_command > /tmp/keys"
+    )
+    joined.succeed('test -z "$(sh /tmp/keys alice)"')
+    joined.succeed('test "$(sh /tmp/keys ghost)" = from-ad')
     # The stack without pam_localuser refuses alice: that was the outage.
     joined.fail("pamtester strict-only alice acct_mgmt")
     # A user that is not local still goes through pam_sss and fails.
+    joined.succeed("getent passwd ghost")
+    joined.succeed("! grep -q ghost /etc/passwd")
+    # pam_unix refuses ghost too (no shadow entry), so look for pam_sss.
+    asked_sssd = "journalctl -b | grep -F 'pam_sss(sshd:account)'"
+    joined.fail(asked_sssd)
     joined.fail("pamtester sshd ghost acct_mgmt")
+    joined.wait_until_succeeds(asked_sssd, timeout=10)
 
-    # A manual stop of sssd holds: the path unit does not start it again.
+    # A manual stop of sssd holds.
     joined.succeed("systemctl stop sssd")
     joined.sleep(5)
     joined.fail("systemctl is-active sssd")
     joined.succeed("test $(systemctl show sssd -p ActiveState --value) = inactive")
 
-    # A real SSH login as the local user.
+    # A real SSH login as the local user. -n: ssh must not read the stdin of
+    # the test shell, or the test can hang.
     joined.wait_for_unit("sshd.service")
     joined.succeed("install -m 600 ${keys.snakeOilPrivateKey} /tmp/id")
     joined.succeed(
-        "ssh -i /tmp/id -o StrictHostKeyChecking=no -o BatchMode=yes"
+        "ssh -n -i /tmp/id -o StrictHostKeyChecking=no -o BatchMode=yes"
         " alice@localhost true"
     )
 
@@ -143,5 +182,16 @@ pkgs.testers.runNixOSTest {
         timeout=60,
     )
     fresh.succeed("pamtester sshd alice acct_mgmt")
+
+    # byhand: a keytab made between two retries.
+    byhand.wait_until_succeeds("test $(grep -c join /run/adcli-calls) -ge 2", timeout=180)
+    byhand.fail("test -e /etc/krb5.keytab")
+    byhand.succeed("echo by-hand > /etc/krb5.keytab")
+    byhand.wait_until_succeeds("systemctl is-active ad-join", timeout=60)
+    byhand.wait_until_succeeds(
+        "test $(systemctl show sssd -p ExecMainStartTimestampMonotonic --value) -gt 0",
+        timeout=60,
+    )
+    byhand.succeed("grep -q by-hand /etc/krb5.keytab")
   '';
 }

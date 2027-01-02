@@ -33,3 +33,4 @@ Limits:
 
 - The rule is for mail from outside only. If a person in Patchwork writes to an unknown address, the message does not go to `catchall@`.
 - The exception applies to the whole message. If a message goes to a known and an unknown address, the known address gets it and `catchall@` does not.
+- Each address adds two patterns to the rule, and Exchange limits the size of a rule. If the rule gets too big, the script prints `FAILED` and the rule keeps the old list. Mail to newer addresses then goes to `catchall@`.

@@ -97,10 +97,18 @@ function Invoke-Step([string]$Text, [scriptblock]$Action) {
 
 function Write-Report([string]$Text) { Write-Host "REPORT $Text" -ForegroundColor Cyan }
 
-# Primary addresses of recipients that Exchange gives by name.
+# Primary addresses of recipients that Exchange gives by name. A name that
+# Exchange cannot find, for example of a deleted person, stays as it is.
 function Get-PrimaryAddresses($Identities) {
-  @($Identities | Where-Object { $_ } | ForEach-Object { "$((Get-Recipient -Identity "$_").PrimarySmtpAddress)".ToLower() })
+  @($Identities | Where-Object { $_ } | ForEach-Object {
+      $name = "$_"
+      $found = try { Get-Recipient -Identity $name -ErrorAction Stop } catch { $null }
+      if ($found.PrimarySmtpAddress) { "$($found.PrimarySmtpAddress)".ToLower() } else { $name }
+    })
 }
+
+# True for a person, also a deleted one, which Exchange can show as a SID.
+function Test-Person($Name) { "$Name" -like '*@*' -or "$Name" -like 'S-1-5-21-*' }
 
 # Exact address lookup. Returns nothing when the address is free.
 function Find-Address([string]$Address) {
@@ -154,6 +162,7 @@ foreach ($m in $SharedMailboxes) {
   $box = if ($found -or $Apply) { Get-Mailbox -Identity $address -ErrorAction SilentlyContinue }
   if ($Apply -and -not $box) {
     Write-Report "$address is not ready yet. Run the script again in a few minutes."
+    $script:Failures++
     continue
   }
 
@@ -175,12 +184,12 @@ foreach ($m in $SharedMailboxes) {
 
   $full = if ($box) {
     @(Get-MailboxPermission -Identity $address |
-        Where-Object { $_.AccessRights -contains 'FullAccess' -and -not $_.IsInherited -and "$($_.User)" -like '*@*' } |
+        Where-Object { $_.AccessRights -contains 'FullAccess' -and -not $_.IsInherited -and (Test-Person $_.User) } |
         ForEach-Object { "$($_.User)".ToLower() })
   } else { @() }
   $send = if ($box) {
     @(Get-RecipientPermission -Identity $address |
-        Where-Object { "$($_.Trustee)" -like '*@*' } | ForEach-Object { "$($_.Trustee)".ToLower() })
+        Where-Object { Test-Person $_.Trustee } | ForEach-Object { "$($_.Trustee)".ToLower() })
   } else { @() }
   $behalf = if ($box) { Get-PrimaryAddresses $box.GrantSendOnBehalfTo } else { @() }
   foreach ($p in $m.Members) {
@@ -248,6 +257,7 @@ foreach ($l in $Lists) {
   $group = if ($found -or $Apply) { Get-DistributionGroup -Identity $address -ErrorAction SilentlyContinue }
   if ($Apply -and -not $group) {
     Write-Report "$address is not ready yet. Run the script again in a few minutes."
+    $script:Failures++
     continue
   }
 
@@ -277,6 +287,7 @@ foreach ($l in $Lists) {
   }
 
   $want = @($l.Members) + @($l.Contacts | Where-Object { $_ })
+  if (-not $want.Count) { Write-Report "$address has no members in this script, so its mail reaches nobody." }
   $members = if ($group) {
     @(Get-DistributionGroupMember -Identity $address -ResultSize Unlimited | ForEach-Object {
         $e = if ("$($_.RecipientTypeDetails)" -eq 'MailContact') { "$($_.ExternalEmailAddress)" } else { "$($_.PrimarySmtpAddress)" }
@@ -297,7 +308,7 @@ foreach ($l in $Lists) {
   $senders = if ($l.NoSendAs -or $l.Name -eq 'everyone') { @() } else { @($l.Members) }
   $send = if ($group) {
     @(Get-RecipientPermission -Identity $address |
-        Where-Object { "$($_.Trustee)" -like '*@*' } | ForEach-Object { "$($_.Trustee)".ToLower() })
+        Where-Object { Test-Person $_.Trustee } | ForEach-Object { "$($_.Trustee)".ToLower() })
   } else { @() }
   foreach ($p in $senders) {
     if ($send -notcontains $p) {
@@ -313,16 +324,22 @@ foreach ($l in $Lists) {
 
 # ---- Inbox copies. After the lists, because one copy goes to a list. ----
 
-foreach ($m in ($SharedMailboxes | Where-Object { $_.InboxCopy })) {
+foreach ($m in $SharedMailboxes) {
   $address = "$($m.Name)@$Domain"
   $box = Get-Mailbox -Identity $address -ErrorAction SilentlyContinue
   # The address can belong to a person, who must not get a copy rule.
   if ($box -and "$($box.RecipientTypeDetails)" -ne 'SharedMailbox') { continue }
   if ($box -and $box.ForwardingAddress) {
     $copy = Get-PrimaryAddresses $box.ForwardingAddress
-    if ($copy -notcontains $m.InboxCopy) { Write-Report "$address sends copies to $($copy -join ', '), not to $($m.InboxCopy). Not changed." }
+    if (-not $m.InboxCopy) {
+      Write-Report "$address sends mail to $($copy -join ', ') and has no InboxCopy in this script. Not changed."
+    } elseif ($copy -notcontains $m.InboxCopy) {
+      Write-Report "$address sends copies to $($copy -join ', '), not to $($m.InboxCopy). Not changed."
+    }
+    if (-not $box.DeliverToMailboxAndForward) { Write-Report "$address forwards its mail and keeps no copy. Not changed." }
     continue
   }
+  if (-not $m.InboxCopy) { continue }
   if ($Apply -and -not $box) { continue }
   Invoke-Step "copy mail for $address to $($m.InboxCopy)" {
     Set-Mailbox -Identity $address -ForwardingAddress $m.InboxCopy -DeliverToMailboxAndForward $true
@@ -338,6 +355,7 @@ if (-not (Get-OrganizationConfig).SendFromAliasEnabled) {
 }
 
 $rules = @(Get-TransportRule -ResultSize Unlimited)
+foreach ($off in ($rules | Where-Object { "$($_.State)" -eq 'Disabled' })) { Write-Report "the rule '$($off.Name)' is off. Not changed." }
 
 # receipts@ takes only Patchwork mail today. Gift letters come from
 # donations@patchworklabs.org through Resend, which Exchange sees as outside

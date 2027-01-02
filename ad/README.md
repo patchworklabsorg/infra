@@ -157,13 +157,14 @@ A person of a sponsored project gets a Google account by hand, and signs in dire
 
 These steps are for a person in `Users/Staff` or `Users/Board-Only`. Do them in order.
 
-1. On loom, run `Disable-ADAccount <sam>`. In the Entra admin center, block the sign-in of the person and revoke their sessions. The mailbox stays.
-2. Remove the assignment of the person to the Google app in Entra. Entra then suspends the Google user, and does not delete the user or the Drive files. Check in the Google Admin console that the user is suspended. Do this before step 5: if the person is still assigned when Entra deletes the account for good, Entra can also delete the Google user and the Drive files.
+1. On loom, run `Disable-ADAccount <sam>`. In the Entra admin center, block the sign-in of the person and revoke their sessions. The mailbox stays. If the person has an admin account (`adm_<sam>`), disable it too. Remove their staff role in Weave: a passkey or an email link signs in to Weave without the AD password.
+2. Remove the assignment of the person to the Google app in Entra. Entra then suspends the Google user, and does not delete the user or the Drive files. Check in the Google Admin console that the user is suspended. Do this before step 6: if the person is still assigned when Entra deletes the account for good, Entra can also delete the Google user and the Drive files.
 3. Save the mail that Patchwork must keep.
-4. In `org.json`, set `"kind": "disabled"` and `"ou": "Disabled"`, and remove the person from every group. Merge the change, then run Build.
-5. Build does not move the account. On loom, run `Get-ADUser <sam> | Move-ADObject -TargetPath 'OU=Disabled,OU=Patchwork,DC=patchwork,DC=internal'`. `Disabled` is not in the scope of Cloud Sync, so the next sync deletes the Entra user and the mailbox (soft delete, 30 days).
-6. Remove the person from the Google groups by hand.
-7. In `../exchange/setup-shared-addresses.ps1`, remove the person from `$SharedMailboxes` and `$Lists`: `Members`, `Posters` and `InboxCopy`. The script never removes access, so remove it in Exchange too. Then run the script with `-CatchAll -Apply`, and read its `REPORT` lines: they name access that is left.
+4. In `../exchange/setup-shared-addresses.ps1`, remove the person from `$SharedMailboxes` and `$Lists`: `Members`, `Posters` and `InboxCopy`. Give a list that is then empty a new member. Run the script with `-Apply`. It never removes access: it names what is left in its `REPORT` lines. Remove that access in Exchange, and run the script again until no line names the person. Do this before step 6, while Exchange still shows the person by address.
+5. In `org.json`, set `"kind": "disabled"` and `"ou": "Disabled"`, and remove the person from every group. Merge the change, then run Build.
+6. Build does not move the account. On loom, run `Get-ADUser <sam> | Move-ADObject -TargetPath 'OU=Disabled,OU=Patchwork,DC=patchwork,DC=internal'`. `Disabled` is not in the scope of Cloud Sync, so the next sync deletes the Entra user and the mailbox (soft delete, 30 days).
+7. After the sync, run the Exchange script with `-CatchAll -Apply`.
+8. Remove the person from the Google groups by hand.
 
 ## Email addresses
 

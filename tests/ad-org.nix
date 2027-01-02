@@ -52,7 +52,7 @@ let
 
   # Email addresses. "aliases" on a person lists the other addresses of that
   # person, as the part before the @. converge.ps1 writes them to mail and
-  # proxyAddresses, and Entra Connect syncs them. The primary address is the
+  # proxyAddresses, and Entra Cloud Sync reads them. The primary address is the
   # UPN. An address must belong to one account only.
   aliasPattern = "[a-z0-9]([a-z0-9._-]*[a-z0-9])?";
   aliasUsers = builtins.filter (u: u ? aliases) org.users;

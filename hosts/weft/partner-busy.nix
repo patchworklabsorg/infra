@@ -17,7 +17,9 @@
 # Order: merge this with the secrets, see a file in `dir`, and only then name
 # `krater.partner.busy_file:busy` in the sites file, once Krater's `production`
 # branch has that module. From then on a release without a good file doesn't
-# start. Logs: journalctl -u krater-partner-busy
+# start. To turn this off, go the other way: first take the busy source out of
+# the sites file and deploy that, then remove the secrets.
+# Logs: journalctl -u krater-partner-busy
 {
   config,
   lib,
@@ -117,12 +119,16 @@ in
         StateDirectory = "krater-partner-busy-alert";
       };
       # Once when it starts, once a day while it lasts, and once when it ends.
-      # A failed post is tried again on the next run.
+      # A failed post is tried again on the next run. It looks at every site's
+      # file together: remove the file of a site that ended, and with a second
+      # site, a file that was never written goes unnoticed while the other is good.
       script = ''
         told="$STATE_DIRECTORY/told"
         say() {
-          curl -fsS -o /dev/null --max-time 20 -H 'Content-Type: application/json' \
-            --data "{\"text\": \"$1\"}" "$(head -n1 "$CREDENTIALS_DIRECTORY/webhook")"
+          # The URL on stdin: an argument would show in the process list.
+          printf 'url = "%s"\n' "$(head -n1 "$CREDENTIALS_DIRECTORY/webhook")" \
+            | curl -fsS -o /dev/null --max-time 20 -H 'Content-Type: application/json' \
+                --data "{\"text\": \"$1\"}" --config -
         }
         if [ -z "$(find ${dir} -maxdepth 1 -name 'PTN-*.json')" ]; then
           problem="There is no file of a partner's busy times."
@@ -144,8 +150,8 @@ in
     systemd.timers.krater-partner-busy-alert = lib.mkIf (has "alert") {
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        # Not before the first run after a boot has written its file.
-        OnActiveSec = "15min";
+        # Not before the first run has written its file, at most 32 minutes away.
+        OnActiveSec = "45min";
         OnUnitActiveSec = "15min";
       };
     };

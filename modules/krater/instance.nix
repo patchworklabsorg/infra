@@ -250,7 +250,11 @@ let
         except Exception as exc:
             safe = ("can't read the partner sites file", "the partner sites file isn't JSON")
             why = str(exc) if str(exc).startswith(safe) else "an entry in the partner sites file is wrong"
-            sys.exit(f"{why}. To see all of it, check the file by hand: python -m krater.partner.sites new FILE")
+            sys.exit(f"{why}. To see all of it, check the file by hand: python -m krater.partner.sites new FILE")''
+    )
+    + lib.optionalString partnerBusyOn (
+      "\n"
+      + ''
         # A new process that can't read a site's busy times lets its running jobs carry on through them.
         source = "krater.partner.busy_file:busy"
         codes = [s.code for s in load(get_settings().partner_sites_file).sites if s.busy_source == source and not s.ended]
@@ -261,7 +265,7 @@ let
                 for code in codes:
                     busy(code, datetime.now(UTC), datetime.now(UTC) + timedelta(days=8))
             except Exception as exc:
-                sys.exit(f"can't read a partner site's file of busy times ({type(exc).__name__})")''
+                sys.exit(f"can't read a partner site's file of busy times ({type(exc).__name__}). Once it's good again, remove ${followFailedFile} if it exists, or the follow timer may not try this release again")''
     )
   );
 
@@ -834,7 +838,9 @@ in
           A folder with a file of busy times for each partner site whose busy source is
           `krater.partner.busy_file:busy` (Krater's docs/compute/partner.md). Mounted read-only where the sites file
           is. Something else writes the files, readable for uid 999. The folder must exist before Docker starts.
-          A release doesn't start while such a site's file is missing or wrong. Needs partnerSitesFile.
+          A release doesn't start while such a site's file is missing or wrong, and the follow timer counts that as
+          a failed try. Only a release checks it: a worker that restarts by itself with such a file starts nothing
+          new on the site, but its running jobs carry on through busy times. Needs partnerSitesFile.
         '';
       };
       definitionFiles = lib.mkEnableOption ''

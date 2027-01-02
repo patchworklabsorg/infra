@@ -27,4 +27,9 @@ Connect-ExchangeOnline -UserPrincipalName <admin>@<tenant>.onmicrosoft.com
 
 The rule holds an explicit list of the addresses that exist. It does not update itself. **After each new person, alias, shared mailbox or list, run the script with `-CatchAll -Apply`.** If you do not, mail to the new address goes to `catchall@`.
 
-The accepted domain must stay "Internal relay" while the rule is in use. The script does not check this.
+The accepted domain must stay "Internal relay" while the rule is in use. With `-CatchAll`, the script stops if it is not.
+
+Limits:
+
+- The rule is for mail from outside only. If a person in Patchwork writes to an unknown address, the message does not go to `catchall@`.
+- The exception applies to the whole message. If a message goes to a known and an unknown address, the known address gets it and `catchall@` does not.

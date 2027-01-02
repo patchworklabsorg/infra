@@ -97,6 +97,11 @@ function Invoke-Step([string]$Text, [scriptblock]$Action) {
 
 function Write-Report([string]$Text) { Write-Host "REPORT $Text" -ForegroundColor Cyan }
 
+# Primary addresses of recipients that Exchange gives by name.
+function Get-PrimaryAddresses($Identities) {
+  @($Identities | Where-Object { $_ } | ForEach-Object { "$((Get-Recipient -Identity "$_").PrimarySmtpAddress)".ToLower() })
+}
+
 # Exact address lookup. Returns nothing when the address is free.
 function Find-Address([string]$Address) {
   Get-Recipient -ResultSize Unlimited -Filter "EmailAddresses -eq 'smtp:$Address'" -ErrorAction Stop |
@@ -113,11 +118,16 @@ function Get-SmtpAddresses($Object) {
 if (-not (Get-Command Get-AcceptedDomain -ErrorAction SilentlyContinue)) {
   throw 'Not connected. Run Connect-ExchangeOnline first.'
 }
-if (-not (Get-AcceptedDomain | Where-Object { "$($_.DomainName)" -eq $Domain })) {
+$accepted = Get-AcceptedDomain | Where-Object { "$($_.DomainName)" -eq $Domain }
+if (-not $accepted) {
   throw "$Domain is not a domain in this tenant. You are connected to the wrong one."
 }
-foreach ($p in $J, $K, $D, $A) {
-  if (-not (Find-Address $p)) { throw "$p has no mailbox yet. Give that person a license first." }
+if ($CatchAll -and "$($accepted.DomainType)" -ne 'InternalRelay') {
+  throw "$Domain is '$($accepted.DomainType)', not 'InternalRelay'. Exchange then refuses unknown addresses before the catch-all rule sees them."
+}
+$people = @(@($SharedMailboxes) + @($Lists) | ForEach-Object { $_.Members; $_.Posters } | Where-Object { $_ } | Sort-Object -Unique)
+foreach ($p in $people) {
+  if (-not (Find-Address $p)) { throw "$p has no mailbox. Give a new person a license first. Remove a person who left from `$SharedMailboxes and `$Lists." }
 }
 
 Write-Host ($(if ($Apply) { 'APPLY: this run makes changes.' } else { 'DRY RUN: nothing changes. Add -Apply to make changes.' }))
@@ -172,9 +182,7 @@ foreach ($m in $SharedMailboxes) {
     @(Get-RecipientPermission -Identity $address |
         Where-Object { "$($_.Trustee)" -like '*@*' } | ForEach-Object { "$($_.Trustee)".ToLower() })
   } else { @() }
-  $behalf = if ($box) {
-    @($box.GrantSendOnBehalfTo | Where-Object { $_ } | ForEach-Object { "$((Get-Recipient -Identity "$_").PrimarySmtpAddress)".ToLower() })
-  } else { @() }
+  $behalf = if ($box) { Get-PrimaryAddresses $box.GrantSendOnBehalfTo } else { @() }
   foreach ($p in $m.Members) {
     if ($full -notcontains $p) {
       Invoke-Step "let $p open $address" {
@@ -196,6 +204,9 @@ foreach ($m in $SharedMailboxes) {
   foreach ($extra in ($full | Where-Object { $m.Members -notcontains $_ })) {
     Write-Report "$extra can open $address and is not in this script. Not changed."
   }
+  foreach ($extra in (@($send) + @($behalf) | Where-Object { $_ -and $m.Members -notcontains $_ } | Sort-Object -Unique)) {
+    Write-Report "$extra can send as or on behalf of $address and is not in this script. Not changed."
+  }
 }
 
 # ---- Lists ----
@@ -204,10 +215,15 @@ foreach ($l in $Lists) {
   $address = "$($l.Name)@$Domain"
 
   foreach ($c in $l.Contacts) {
-    if (-not (Find-Address $c)) {
-      Invoke-Step "create a hidden contact for $c" {
+    $contact = Find-Address $c
+    if (-not $contact) {
+      Invoke-Step "create a contact for $c" {
         New-MailContact -Name "contact-$($c -replace '[^A-Za-z0-9]', '-')" -ExternalEmailAddress $c
         foreach ($try in 1..12) { if (Find-Address $c) { break }; Start-Sleep -Seconds 10 }
+      }
+    }
+    if (-not $contact -or -not $contact.HiddenFromAddressListsEnabled) {
+      Invoke-Step "hide the contact $c from the address book" {
         Set-MailContact -Identity $c -HiddenFromAddressListsEnabled $true
       }
     }
@@ -247,7 +263,14 @@ foreach ($l in $Lists) {
     }
   }
 
-  if ($l.Posters -and (-not $group -or @($group.AcceptMessagesOnlyFromSendersOrMembers).Count -eq 0)) {
+  $posters = if ($group) { Get-PrimaryAddresses $group.AcceptMessagesOnlyFromSendersOrMembers } else { @() }
+  foreach ($extra in ($posters | Where-Object { $l.Posters -notcontains $_ })) {
+    Write-Report "$extra can write to $address and is not in Posters in this script. Not changed."
+  }
+  foreach ($missing in ($l.Posters | Where-Object { $_ -and $posters.Count -and $posters -notcontains $_ })) {
+    Write-Report "$missing is in Posters in this script and cannot write to $address. Not changed."
+  }
+  if ($l.Posters -and $posters.Count -eq 0) {
     Invoke-Step "only $($l.Posters -join ', ') can write to $address" {
       Set-DistributionGroup -Identity $address -AcceptMessagesOnlyFromSendersOrMembers $l.Posters -BypassSecurityGroupManagerCheck
     }
@@ -271,18 +294,20 @@ foreach ($l in $Lists) {
     Write-Report "$extra is in $address and is not in this script. Not changed."
   }
 
-  if (-not $l.NoSendAs -and $l.Name -ne 'everyone') {
-    $send = if ($group) {
-      @(Get-RecipientPermission -Identity $address |
-          Where-Object { "$($_.Trustee)" -like '*@*' } | ForEach-Object { "$($_.Trustee)".ToLower() })
-    } else { @() }
-    foreach ($p in $l.Members) {
-      if ($send -notcontains $p) {
-        Invoke-Step "let $p send as $address" {
-          Add-RecipientPermission -Identity $address -Trustee $p -AccessRights SendAs -Confirm:$false
-        }
+  $senders = if ($l.NoSendAs -or $l.Name -eq 'everyone') { @() } else { @($l.Members) }
+  $send = if ($group) {
+    @(Get-RecipientPermission -Identity $address |
+        Where-Object { "$($_.Trustee)" -like '*@*' } | ForEach-Object { "$($_.Trustee)".ToLower() })
+  } else { @() }
+  foreach ($p in $senders) {
+    if ($send -notcontains $p) {
+      Invoke-Step "let $p send as $address" {
+        Add-RecipientPermission -Identity $address -Trustee $p -AccessRights SendAs -Confirm:$false
       }
     }
+  }
+  foreach ($extra in ($send | Where-Object { $senders -notcontains $_ })) {
+    Write-Report "$extra can send as $address and is not in this script. Not changed."
   }
 }
 
@@ -291,7 +316,13 @@ foreach ($l in $Lists) {
 foreach ($m in ($SharedMailboxes | Where-Object { $_.InboxCopy })) {
   $address = "$($m.Name)@$Domain"
   $box = Get-Mailbox -Identity $address -ErrorAction SilentlyContinue
-  if ($box -and $box.ForwardingAddress) { continue }
+  # The address can belong to a person, who must not get a copy rule.
+  if ($box -and "$($box.RecipientTypeDetails)" -ne 'SharedMailbox') { continue }
+  if ($box -and $box.ForwardingAddress) {
+    $copy = Get-PrimaryAddresses $box.ForwardingAddress
+    if ($copy -notcontains $m.InboxCopy) { Write-Report "$address sends copies to $($copy -join ', '), not to $($m.InboxCopy). Not changed." }
+    continue
+  }
   if ($Apply -and -not $box) { continue }
   Invoke-Step "copy mail for $address to $($m.InboxCopy)" {
     Set-Mailbox -Identity $address -ForwardingAddress $m.InboxCopy -DeliverToMailboxAndForward $true
@@ -311,10 +342,18 @@ $rules = @(Get-TransportRule -ResultSize Unlimited)
 # receipts@ takes only Patchwork mail today. Gift letters come from
 # donations@patchworklabs.org through Resend, which Exchange sees as outside
 # mail. So the filter checks the sender domain. DMARC covers forged senders.
+# SentTo rejects the message for receipts@ only. An "any recipient" condition
+# rejects it for all recipients, for example president@ on the same message.
 $receiptsRule = 'receipts: Patchwork senders only'
-if ($rules.Name -notcontains $receiptsRule) {
+$oldReceipts = $rules | Where-Object { $_.Name -eq $receiptsRule }
+if ($oldReceipts -and $oldReceipts.AnyOfRecipientAddressMatchesPatterns) {
+  Invoke-Step "limit rule '$receiptsRule' to receipts@" {
+    Set-TransportRule -Identity $receiptsRule -SentTo "receipts@$Domain" -AnyOfRecipientAddressMatchesPatterns $null
+  }
+}
+if (-not $oldReceipts) {
   Invoke-Step "create rule '$receiptsRule'" {
-    New-TransportRule -Name $receiptsRule -AnyOfRecipientAddressMatchesPatterns "^receipts(pwl)?@patchworklabs\.org$" `
+    New-TransportRule -Name $receiptsRule -SentTo "receipts@$Domain" `
       -FromScope NotInOrganization -ExceptIfFromAddressMatchesPatterns '@patchworklabs\.org$' `
       -RejectMessageReasonText 'This address accepts mail from Patchwork Labs only.' `
       -RejectMessageEnhancedStatusCode '5.7.1'
@@ -324,14 +363,35 @@ if ($rules.Name -notcontains $receiptsRule) {
 if ($CatchAll) {
   $catchRule = 'catch-all: unknown patchworklabs.org addresses'
   $mx = @((Invoke-RestMethod "https://dns.google/resolve?name=$Domain&type=MX").Answer.data)
-  if ($mx -notmatch 'mail\.protection\.outlook\.com|mx\.microsoft') {
-    Write-Report "MX does not point to Microsoft yet: $($mx -join ', ')"
+  $otherMx = @($mx | Where-Object { $_ -notmatch 'mail\.protection\.outlook\.com|mx\.microsoft' })
+  if (-not ($mx | Where-Object { $_ }) -or $otherMx.Count) {
+    Write-Report "MX does not point to Microsoft only, or DNS gave no answer: $($mx -join ', ')"
     if ($Apply) { throw 'Run -CatchAll -Apply only after the MX change.' }
   }
   $known = @(Get-Recipient -ResultSize Unlimited | ForEach-Object { Get-SmtpAddresses $_ } |
       Where-Object { $_ -like "*@$Domain" } | Sort-Object -Unique)
-  $patterns = @($known | ForEach-Object { '^' + [regex]::Escape($_) + '$' })
+
+  # An address that is missing here would lose its mail to the catch-all.
+  $table = @(
+    foreach ($m in $SharedMailboxes) { $m.Name; $m.Aliases }
+    foreach ($l in $Lists) { $l.Name }
+  ) | Where-Object { $_ } | ForEach-Object { "$_@$Domain" }
+  $missing = @($table | Where-Object { $known -notcontains $_ })
+  if ($Apply -and ($script:Failures -or $missing.Count)) {
+    throw "The catch-all rule is not changed. Failed steps: $script:Failures. Addresses that Exchange does not show yet: $($missing -join ', '). Run the script again in a few minutes."
+  }
+
+  # The second pattern is for plus addresses, such as name+shop@.
+  $patterns = @($known | ForEach-Object {
+      $local, $null = $_ -split '@'
+      $tail = '@' + [regex]::Escape($Domain) + '$'
+      '^' + [regex]::Escape($local) + $tail
+      '^' + [regex]::Escape($local) + '\+\S*' + $tail
+    })
+  # NotInOrganization: a redirect replaces all recipients. Without it, a staff
+  # message to an unknown address and to a client does not reach the client.
   $settings = @{
+    FromScope                                      = 'NotInOrganization'
     RecipientDomainIs                              = $Domain
     ExceptIfAnyOfRecipientAddressMatchesPatterns   = $patterns
     RedirectMessageTo                              = "catchall@$Domain"

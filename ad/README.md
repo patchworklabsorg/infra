@@ -138,7 +138,7 @@ For the Patchwork email signature, add a person with a mailbox to the group that
 
 Ask a new staff or board person to add an authenticator app in Weave (`/profile/two_factor`). It is not required for the staff role. Without it, anybody who can open their mailbox can reset the AD password in Weave, and with it the Microsoft 365 password.
 
-Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group. Build does not manage `aliases` for a disabled account: the addresses stay in AD until a person removes them.
+Add the person to `all-staff`, so `PSO-Staff` applies. `nix flake check` fails for an account that no PSO applies to. `division` and `department` must be a pair from `divisions`. `manager` is a `sam`, or `null` for no manager. Group members are `sam` values. A key you leave out is not managed. A key set to `null` clears the attribute. To suspend a person, set `"kind": "disabled"` and `"ou": "Disabled"`, and take them out of every group. Build disables the account, but does not move it to `Disabled`: it only reports the place. Move it by hand. For a person in `Users/Staff` or `Users/Board-Only`, the move deletes the mailbox, so do the steps in "Remove a person". Build does not manage `aliases` for a disabled account: the addresses stay in AD until a person removes them.
 
 For a person in `Users/Staff` or `Users/Board-Only`, continue with these steps:
 
@@ -149,18 +149,21 @@ For a person in `Users/Staff` or `Users/Board-Only`, continue with these steps:
 5. Give the person a Microsoft 365 license. This makes the mailbox.
 6. Assign the person to the Google app in Entra (Enterprise applications, "Google Cloud / G Suite Connector by Microsoft"). Entra then creates the Google user in `/Staff`. Move a board member to `/Board-Only` by hand.
 7. Add the person to their Google groups by hand. Group provisioning is off.
-8. Run `../exchange/setup-shared-addresses.ps1` again with `-CatchAll -Apply`. Without this, the catch-all rule takes the mail for the new address. See [`../exchange/README.md`](../exchange/README.md).
+8. Add the person to `$SharedMailboxes` and `$Lists` in `../exchange/setup-shared-addresses.ps1`, if they need a shared address. Then run the script again with `-CatchAll -Apply`. Without this, the catch-all rule takes the mail for the new address. See [`../exchange/README.md`](../exchange/README.md).
 
 A person of a sponsored project gets a Google account by hand, and signs in directly to Google. Do not do steps 4 to 8 for them.
 
 ## Remove a person
 
-1. Remove the assignment of the person to the Google app in Entra. Entra then suspends the Google user. It does not delete the user or the Drive files. Check in the Google Admin console that the user is suspended.
-2. Save the mail that Patchwork must keep. `Disabled` is not in the scope of Cloud Sync, so the first sync after step 3 deletes the Entra user (soft delete, 30 days).
-3. In `org.json`, set `"kind": "disabled"` and `"ou": "Disabled"`, and remove the person from every group. Run Build.
-4. Remove the person from the Google groups by hand, and from the lists in `../exchange/setup-shared-addresses.ps1`. That script never removes a member, so remove the person in Exchange too. Then run it again with `-CatchAll -Apply`.
+These steps are for a person in `Users/Staff` or `Users/Board-Only`. Do them in order.
 
-Do step 1 before step 3, so that the Google user is suspended first.
+1. On loom, run `Disable-ADAccount <sam>`. In the Entra admin center, block the sign-in of the person and revoke their sessions. The mailbox stays.
+2. Remove the assignment of the person to the Google app in Entra. Entra then suspends the Google user, and does not delete the user or the Drive files. Check in the Google Admin console that the user is suspended. Do this before step 5: if the person is still assigned when Entra deletes the account for good, Entra can also delete the Google user and the Drive files.
+3. Save the mail that Patchwork must keep.
+4. In `org.json`, set `"kind": "disabled"` and `"ou": "Disabled"`, and remove the person from every group. Merge the change, then run Build.
+5. Build does not move the account. On loom, run `Get-ADUser <sam> | Move-ADObject -TargetPath 'OU=Disabled,OU=Patchwork,DC=patchwork,DC=internal'`. `Disabled` is not in the scope of Cloud Sync, so the next sync deletes the Entra user and the mailbox (soft delete, 30 days).
+6. Remove the person from the Google groups by hand.
+7. In `../exchange/setup-shared-addresses.ps1`, remove the person from `$SharedMailboxes` and `$Lists`: `Members`, `Posters` and `InboxCopy`. The script never removes access, so remove it in Exchange too. Then run the script with `-CatchAll -Apply`, and read its `REPORT` lines: they name access that is left.
 
 ## Email addresses
 

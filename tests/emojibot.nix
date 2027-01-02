@@ -10,14 +10,6 @@ let
       -addext "subjectAltName=DNS:slack.com,DNS:files.slack.com,DNS:evil.example,DNS:test.slack.com" \
       -keyout $out/key.pem -out $out/cert.pem
   '';
-  # Signs the body in a file as Slack does, and posts it through nginx.
-  post = pkgs.writeShellScript "post" ''
-    body=$(cat "$1")
-    ts=$(date +%s)
-    sig=$(printf 'v0:%s:%s' "$ts" "$body" | ${pkgs.openssl}/bin/openssl dgst -sha256 -hmac "''${2:-testsecret}" | sed 's/.*= //')
-    ${pkgs.curl}/bin/curl -s -w ' %{http_code}' -H 'Host: bot.test' -H 'Content-Type: application/json' \
-      -H "X-Slack-Request-Timestamp: $ts" -H "X-Slack-Signature: v0=$sig" --data-raw "$body" http://127.0.0.1/slack
-  '';
   message =
     name: url:
     pkgs.writers.writeJSON "${name}.json" {
@@ -47,7 +39,19 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "emojibot";
-  nodes.machine = {
+  nodes.machine = { pkgs, ... }: {
+    environment.systemPackages = [
+      pkgs.openssl
+      # post <file> [<secret>]: signs the body in the file as Slack does, and
+      # posts it through nginx.
+      (pkgs.writeShellScriptBin "post" ''
+        body=$(cat "$1")
+        ts=$(date +%s)
+        sig=$(printf 'v0:%s:%s' "$ts" "$body" | openssl dgst -sha256 -hmac "''${2:-testsecret}" | sed 's/.*= //')
+        curl -s -w ' %{http_code}' -H 'Host: bot.test' -H 'Content-Type: application/json' \
+          -H "X-Slack-Request-Timestamp: $ts" -H "X-Slack-Signature: v0=$sig" --data-raw "$body" http://127.0.0.1/slack
+      '')
+    ];
     imports = [ ../modules/emojibot ];
     networking.hosts."127.0.0.1" = [
       "slack.com"
@@ -60,6 +64,7 @@ pkgs.testers.runNixOSTest {
       SLACK_BOT_TOKEN=xoxb-test
       SLACK_BOT_USER_TOKEN=xoxc-test
       SLACK_COOKIE="d=xoxd-test"
+      SLACK_APP_TOKEN=xapp-test
       NODE_EXTRA_CA_CERTS=${certs}/cert.pem
     '';
     patchwork.services.emojibot = {
@@ -100,17 +105,17 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("emojibot.service")
     machine.wait_for_open_port(3011)
 
-    assert machine.succeed("${post} ${challenge}") == "abc123 200"
-    assert machine.succeed("${post} ${challenge} wrong").endswith(" 401")
+    assert machine.succeed("post ${challenge}") == "abc123 200"
+    assert machine.succeed("post ${challenge} wrong").endswith(" 401")
     for path in ["/", "/health"]:
         code = machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' -H 'Host: bot.test' http://127.0.0.1{path}")
         assert code == "404", f"{path}: {code}"
     machine.succeed("curl -sf http://127.0.0.1:3011/health | grep healthy")
 
     # A file on another host gets no request. One in Slack gets the cookie.
-    machine.succeed("${post} ${message "evil" "https://evil.example/a.png"}")
+    machine.succeed("post ${message "evil" "https://evil.example/a.png"}")
     machine.wait_until_succeeds("journalctl -u emojibot | grep 'not stored in Slack'")
-    machine.succeed("${post} ${message "good" "https://files.slack.com/a.png"}")
+    machine.succeed("post ${message "good" "https://files.slack.com/a.png"}")
     machine.wait_until_succeeds("grep -F 'files.slack.com /a.png \"d=xoxd-test\"' /var/log/nginx/fake.log")
     machine.fail("grep evil.example /var/log/nginx/fake.log")
     assert machine.succeed("systemctl show -P NRestarts emojibot").strip() == "0"

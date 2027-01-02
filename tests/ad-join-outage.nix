@@ -16,7 +16,9 @@
 let
   # nixpkgs' test key pair. A key built in the test would need
   # import-from-derivation to reach authorizedKeys at evaluation time.
-  keys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
+  # Not "${pkgs.path}/...": that is a store copy, which `nix flake check --no-build`
+  # cannot import.
+  keys = import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs;
   # Each node takes its own pkgs: on a Mac, the outer one is for the test driver.
   common =
     { lib, pkgs, ... }:

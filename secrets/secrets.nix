@@ -186,6 +186,26 @@ in
     weft
   ];
 
+  # When production's partner machines aren't free: the private script that
+  # writes it, its config and its login, and the Slack webhook for its alert
+  # (../hosts/weft/partner-busy.nix).
+  "krater-partner-busy-script.age".publicKeys = [
+    jsp
+    weft
+  ];
+  "krater-partner-busy-config.age".publicKeys = [
+    jsp
+    weft
+  ];
+  "krater-partner-busy-login.age".publicKeys = [
+    jsp
+    weft
+  ];
+  "krater-partner-busy-alert.age".publicKeys = [
+    jsp
+    weft
+  ];
+
   # Production's Vast key and project-secrets keys, as for staging. Backups
   # are in 1Password (Patchwork Labs).
   "krater-vast-key.age".publicKeys = [

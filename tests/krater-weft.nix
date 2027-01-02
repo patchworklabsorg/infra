@@ -46,6 +46,7 @@ let
             enable = lib.mkForce true;
             weave.clientId = lib.mkForce "test-prod-client-id";
             compute.partnerSitesFile = lib.mkForce prodPartnerSites;
+            compute.partnerBusyDir = lib.mkForce "/var/lib/krater-partner-busy";
             compute.definitionFiles = lib.mkForce true;
           };
         }
@@ -639,10 +640,17 @@ pkgs.runCommand "krater-weft" { } ''
     grep -F -- '--env KRATER_COMPUTE_MODE=off ' "$f"
     grep -F -- '--env KRATER_COMPUTE_DEFINITION_FILES=true ' "$f"
     absent /run/krater/ "$f"
+    # The folder of the sites' busy times, and where Krater finds it.
+    grep -F -- '--mount type=bind,source=/var/lib/krater-partner-busy,target=/run/partner-busy,readonly' "$f"
+    grep -F -- '--env KRATER_PARTNER_BUSY_DIR=/run/partner-busy ' "$f"
     # Its own reserve, never staging's.
     grep -F -- '--env KRATER_COMPUTE_IMAGE_RESERVE_PERCENT=30 ' "$f"
     absent IMAGE_RESERVE_PERCENT=70 "$f"
   done
+  # A release reads the busy times before it starts. Staging has none.
+  grep -F 'from krater.partner.busy_file import busy' prod-partner-web
+  absent partner-busy partner-web
+  absent partner-busy partner-worker
   # Production's script does the same with its own names, ports, state and database host.
   pconverge=${pvc.krater-prod-web.serviceConfig.ExecStart}
   test "$(grep -cF -- "$skein" "$pconverge")" = 4

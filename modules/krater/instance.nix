@@ -157,6 +157,8 @@ let
   partnerOn = cfg.compute.enable && cfg.compute.partnerSitesFile != null;
   # Where the containers see compute.partnerSitesFile.
   partnerSitesMount = "/run/secrets/partner-sites.json";
+  partnerBusyOn = partnerOn && cfg.compute.partnerBusyDir != null;
+  partnerBusyMount = "/run/partner-busy";
   # What Krater Compute rents from, in Krater's order.
   computeProviders = [
     "vast"
@@ -203,6 +205,7 @@ let
     KRATER_COMPUTE_PROVIDERS = lib.concatStringsSep "," computeProviders;
   }
   // lib.optionalAttrs partnerOn { KRATER_PARTNER_SITES_FILE = partnerSitesMount; }
+  // lib.optionalAttrs partnerBusyOn { KRATER_PARTNER_BUSY_DIR = partnerBusyMount; }
   // lib.optionalAttrs cfg.compute.definitionFiles { KRATER_COMPUTE_DEFINITION_FILES = "true"; }
   // lib.optionalAttrs (cfg.compute.enable && cfg.compute.lambda.enable) {
     KRATER_LAMBDA_MODE = "live";
@@ -228,7 +231,9 @@ let
   # `converge` counts its content among the settings (`envsum`).
   appArgs =
     envArgs appEnv
-    + lib.optionalString partnerOn " --mount type=bind,source=${cfg.compute.partnerSitesFile},target=${partnerSitesMount},readonly";
+    + lib.optionalString partnerOn " --mount type=bind,source=${cfg.compute.partnerSitesFile},target=${partnerSitesMount},readonly"
+    # The folder, not its files: the writer replaces them, and a mounted file stays the old one.
+    + lib.optionalString partnerBusyOn " --mount type=bind,source=${cfg.compute.partnerBusyDir},target=${partnerBusyMount},readonly";
 
   # Run before a release starts. With partner compute it also reads the sites file strictly: a running Krater only
   # logs an error in it, and treats every job of that site as gone. The journal gets no text from the file, which
@@ -246,6 +251,21 @@ let
             safe = ("can't read the partner sites file", "the partner sites file isn't JSON")
             why = str(exc) if str(exc).startswith(safe) else "an entry in the partner sites file is wrong"
             sys.exit(f"{why}. To see all of it, check the file by hand: python -m krater.partner.sites new FILE")''
+    )
+    + lib.optionalString partnerBusyOn (
+      "\n"
+      + ''
+        # A new process that can't read a site's busy times lets its running jobs carry on through them.
+        source = "krater.partner.busy_file:busy"
+        codes = [s.code for s in load(get_settings().partner_sites_file).sites if s.busy_source == source and not s.ended]
+        if codes:
+            from datetime import UTC, datetime, timedelta
+            try:
+                from krater.partner.busy_file import busy
+                for code in codes:
+                    busy(code, datetime.now(UTC), datetime.now(UTC) + timedelta(days=8))
+            except Exception as exc:
+                sys.exit(f"can't read a partner site's file of busy times ({type(exc).__name__}). Once it's good again, remove ${followFailedFile} if it exists, or the follow timer may not try this release again")''
     )
   );
 
@@ -810,6 +830,19 @@ in
           starts, because Docker starts the portal's container again after a reboot.
         '';
       };
+      partnerBusyDir = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "/var/lib/krater-partner-busy";
+        description = ''
+          A folder with a file of busy times for each partner site whose busy source is
+          `krater.partner.busy_file:busy` (Krater's docs/compute/partner.md). Mounted read-only where the sites file
+          is. Something else writes the files, readable for uid 999. The folder must exist before Docker starts.
+          A release doesn't start while such a site's file is missing or wrong, and the follow timer counts that as
+          a failed try. Only a release checks it: a worker that restarts by itself with such a file starts nothing
+          new on the site, but its running jobs carry on through busy times. Needs partnerSitesFile.
+        '';
+      };
       definitionFiles = lib.mkEnableOption ''
         jobs from a team's own Apptainer definition file (KRATER_COMPUTE_DEFINITION_FILES; Krater's
         docs/compute/definition-files.md). Needs compute.enable and storage.maxVolumes. Only a provider that runs SIF
@@ -1012,6 +1045,10 @@ in
             {
               assertion = cfg.compute.partnerSitesFile != null -> cfg.compute.enable;
               message = "patchwork.services.${optName}.compute.partnerSitesFile needs compute.enable";
+            }
+            {
+              assertion = cfg.compute.partnerBusyDir != null -> cfg.compute.partnerSitesFile != null;
+              message = "patchwork.services.${optName}.compute.partnerBusyDir needs compute.partnerSitesFile";
             }
             {
               # Without the store's size, Krater starts no build.

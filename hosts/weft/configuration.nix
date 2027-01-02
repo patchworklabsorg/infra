@@ -90,6 +90,7 @@ in
     ../proxmox-vm.nix
     ../../modules/common
     ./krater.nix
+    ./partner-busy.nix
   ];
 
   networking.hostName = "weft";

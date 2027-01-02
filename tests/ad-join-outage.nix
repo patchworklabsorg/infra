@@ -20,9 +20,12 @@ let
     {
       imports = [
         ../modules/ad-join
+        # In place of agenix, which has no key in the VM.
+        {
+          options.age.secrets = lib.mkOption { type = lib.types.attrsOf (lib.types.attrsOf lib.types.raw); };
+          config.age.secrets.ad-join.path = "/etc/ad-join-password";
+        }
       ];
-      # In place of agenix, which has no key here: the path of a file the VM has.
-      options.age.secrets = lib.mkOption { type = lib.types.attrsOf lib.types.attrs; };
       environment.etc."ad-join-password".text = "not-the-password";
       services.openssh.enable = true;
       users.users.alice = {

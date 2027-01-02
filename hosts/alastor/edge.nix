@@ -89,6 +89,11 @@ let
       backend = "twill";
       hosts = [ "selvage-staging.patchworklabs.org" ];
     };
+    # Emojibot on warp (../warp/emojibot.nix). nginx on warp passes /slack only.
+    emojibot-warp = {
+      backend = "warp";
+      hosts = [ "emojibot.patchworklabs.org" ];
+    };
     # Every host in ../warp/redirects.nix. A new path on an existing host
     # needs no change here.
     redirects = {

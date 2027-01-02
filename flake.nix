@@ -203,6 +203,7 @@
                   inherit pkgs;
                   hosts = self.nixosConfigurations;
                 };
+                ad-join-outage = import ./tests/ad-join-outage.nix { inherit pkgs; };
                 banner = import ./tests/banner.nix {
                   inherit pkgs;
                   inherit (nixpkgs.lib) nixosSystem;

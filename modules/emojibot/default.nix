@@ -3,17 +3,16 @@
 #
 # The bot has two identities:
 #   - its Slack app (bot token, signing secret) reads the channel and replies;
-#   - a browser session of a normal Slack user (xoxc token and cookie) calls
+#   - a browser session of a Slack user (xoxc token and cookie) calls
 #     emoji.add and emoji.remove, because Slack has no API for them outside
-#     Enterprise. The session can do all that its user can do, so use a service
-#     account that is a plain member. Slack then also limits emoji.remove to
-#     the emoji that this account added. The bot itself does not check who
-#     added an emoji: any member of the channel can delete any emoji that the
-#     bot added, because the text of their own message gives the name.
+#     Enterprise. The session can do all that its user can do. When only
+#     admins may add emoji, that user must be an admin, and Slack then lets the
+#     session delete every emoji. So only `admins` and the admins of the
+#     workspace can delete with the bot (admins-delete.patch).
 #
 # environmentFile must contain:
 #   SLACK_SIGNING_SECRET=...   SLACK_BOT_TOKEN=xoxb-...      (the Slack app)
-#   SLACK_BOT_USER_TOKEN=xoxc-...   SLACK_COOKIE="d=xoxd-..."  (the service account)
+#   SLACK_BOT_USER_TOKEN=xoxc-...   SLACK_COOKIE="d=xoxd-..."  (the browser session)
 # "remove bg" is off: the bot uploads the original image and says so. To turn it
 # on, set BACKGROUND_REMOVAL_URL in that file to a server that takes an image by
 # POST and returns a PNG.
@@ -66,7 +65,7 @@ in
 
     admins = lib.mkOption {
       type = lib.types.nonEmptyListOf lib.types.str;
-      description = "Slack user IDs that may use the buttons and shortcuts on the messages of others. Slack workspace admins always can.";
+      description = "Slack user IDs that may use the buttons and shortcuts on the messages of others, and the only ones that may delete an emoji. Slack workspace admins always can.";
     };
 
     environmentFile = lib.mkOption {

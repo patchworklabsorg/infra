@@ -1,6 +1,6 @@
 # modules/emojibot in a VM, with a stand-in for slack.com: the bot runs under
 # the unit's sandbox, nginx passes only /slack, a request needs a signature,
-# and the session cookie goes to no host but Slack's.
+# an image is read from Slack with the bot token, and only admins can delete.
 #   nix build .#checks.x86_64-linux.emojibot
 { pkgs }:
 let
@@ -32,6 +32,28 @@ let
         ];
       };
     };
+  # "Delete emoji" in the menu of a message, used by the message's own author.
+  deleteBy =
+    user:
+    pkgs.runCommand "delete-by-${user}" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      printf payload= > $out
+      jq -j '@json | @uri' ${
+        pkgs.writers.writeJSON "delete.json" {
+          type = "message_action";
+          callback_id = "delete_emoji";
+          trigger_id = "by-${user}";
+          team.id = "T1";
+          user.id = user;
+          channel.id = "C1";
+          message = {
+            type = "message";
+            inherit user;
+            ts = "1.0";
+            text = "weave";
+          };
+        }
+      } >> $out
+    '';
   challenge = pkgs.writers.writeJSON "challenge.json" {
     type = "url_verification";
     challenge = "abc123";
@@ -48,7 +70,9 @@ pkgs.testers.runNixOSTest {
         body=$(cat "$1")
         ts=$(date +%s)
         sig=$(printf 'v0:%s:%s' "$ts" "$body" | openssl dgst -sha256 -hmac "''${2:-testsecret}" | sed 's/.*= //')
-        curl -s -w ' %{http_code}' -H 'Host: bot.test' -H 'Content-Type: application/json' \
+        type=application/json
+        case $body in payload=*) type=application/x-www-form-urlencoded ;; esac
+        curl -s -w ' %{http_code}' -H 'Host: bot.test' -H "Content-Type: $type" \
           -H "X-Slack-Request-Timestamp: $ts" -H "X-Slack-Signature: v0=$sig" --data-raw "$body" http://127.0.0.1/slack
       '')
     ];
@@ -80,7 +104,7 @@ pkgs.testers.runNixOSTest {
     services.nginx = {
       enable = true;
       commonHttpConfig = ''
-        log_format fake '$host $uri "$http_cookie"';
+        log_format fake '$host $uri "$http_cookie" "$http_authorization" $request_body';
       '';
       virtualHosts."slack.com" = {
         serverAliases = [
@@ -93,8 +117,18 @@ pkgs.testers.runNixOSTest {
         sslCertificateKey = "${certs}/key.pem";
         extraConfig = ''
           access_log /var/log/nginx/fake.log fake;
-          default_type application/json;
         '';
+        # nginx reads the body, for the log, only when it passes the request on.
+        locations."/".proxyPass = "http://127.0.0.1:81";
+      };
+      virtualHosts."answer" = {
+        listen = [
+          {
+            addr = "127.0.0.1";
+            port = 81;
+          }
+        ];
+        extraConfig = "default_type application/json;";
         locations."/".return =
           ''200 '{"ok":true,"user_id":"UB","bot_id":"B1","team_id":"T1","ts":"2.0"}' '';
       };
@@ -112,12 +146,20 @@ pkgs.testers.runNixOSTest {
         assert code == "404", f"{path}: {code}"
     machine.succeed("curl -sf http://127.0.0.1:3011/health | grep healthy")
 
-    # A file on another host gets no request. One in Slack gets the cookie.
+    # A file on another host gets no request. One in Slack gets the
+    # bot token, not the cookie.
     machine.succeed("post ${message "evil" "https://evil.example/a.png"}")
     machine.wait_until_succeeds("journalctl -u emojibot | grep 'not stored in Slack'")
     machine.succeed("post ${message "good" "https://files.slack.com/a.png"}")
-    machine.wait_until_succeeds("grep -F 'files.slack.com /a.png \"d=xoxd-test\"' /var/log/nginx/fake.log")
-    machine.fail("grep evil.example /var/log/nginx/fake.log")
+    machine.wait_until_succeeds("grep -F 'files.slack.com /a.png \"-\" \"Bearer xoxb-test\"' /var/log/nginx/fake.log")
+    machine.fail("grep ^evil.example /var/log/nginx/fake.log")
+
+    # The author of a message gets a refusal. An admin gets the delete dialog.
+    machine.succeed("post ${deleteBy "U9"}")
+    machine.wait_until_succeeds("grep by-U9 /var/log/nginx/fake.log | grep Only")
+    machine.fail("grep by-U9 /var/log/nginx/fake.log | grep delete_view")
+    machine.succeed("post ${deleteBy "U1"}")
+    machine.wait_until_succeeds("grep by-U1 /var/log/nginx/fake.log | grep delete_view")
     assert machine.succeed("systemctl show -P NRestarts emojibot").strip() == "0"
   '';
 }

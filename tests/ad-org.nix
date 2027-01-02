@@ -455,9 +455,13 @@ let
           map (lib.removePrefix "'") (lib.splitString ", " (builtins.head aliases))
         )
       );
-  exchangeEmails = map (n: "${n}@${org.upnSuffix}") (
-    lib.concatMap exchangeLocalsOf (exchangeTable "SharedMailboxes" ++ exchangeTable "Lists")
-  );
+  exchangeEmails =
+    if !lib.hasInfix "\n\$Domain = '${org.upnSuffix}'\n" exchangeScript then
+      exchangeFail "\$Domain as ${org.upnSuffix}"
+    else
+      map (n: "${n}@${org.upnSuffix}") (
+        lib.concatMap exchangeLocalsOf (exchangeTable "SharedMailboxes" ++ exchangeTable "Lists")
+      );
   otherDomainLocals = map (e: builtins.head (lib.splitString "@" e)) (
     builtins.filter (e: !lib.hasSuffix "@${org.upnSuffix}" e) workspaceEmails
   );
